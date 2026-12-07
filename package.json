@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "clsx": "2.1.1",
     "lucide-react": "0.460.0",
     "react": "18.3.1",
@@ -18,8 +19,8 @@
     "zustand": "5.0.1"
   },
   "devDependencies": {
-    "@vitejs/plugin-react": "4.3.3",
-    "vite": "5.4.11",
-    "vite-plugin-singlefile": "2.0.3"
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }
