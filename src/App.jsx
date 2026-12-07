@@ -18,7 +18,7 @@ import Pengaturan from './pages/Pengaturan.jsx';
 
 const PAGES = { ringkasan: Ringkasan, pasien: Pasien, pesanan: Pesanan, produksi: Produksi, distribusi: Distribusi, stok: Stok, laporan: Laporan, pengaturan: Pengaturan };
 
-export default function App() {
+export default function App({ onSignOut }) {
   const page = useStore((s) => s.page);
   const panel = useStore((s) => s.panel);
   const orderForm = useStore((s) => s.orderForm);
@@ -35,7 +35,7 @@ export default function App() {
 
   return (
     <div className={clsx('app', collapsed && 'collapsed', panel && 'has-panel', expanded && 'expanded')}>
-      <Sidebar onNavigate={() => setExpanded(false)} />
+      <Sidebar onNavigate={() => setExpanded(false)} onSignOut={onSignOut} />
       {expanded && <div className="drawer-scrim" style={{ zIndex: 29 }} onClick={() => setExpanded(false)} />}
       <main className="main" id="main">
         <Page onMenu={() => setExpanded(!expanded)} />

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  LayoutDashboard, Users, ClipboardList, ChefHat, Truck, Boxes, BarChart3, Settings, PanelLeftClose, PanelLeftOpen, Menu,
+  LayoutDashboard, Users, ClipboardList, ChefHat, Truck, Boxes, BarChart3, Settings, PanelLeftClose, PanelLeftOpen, Menu, LogOut,
 } from 'lucide-react';
 import { useStore, roleById } from '../store.js';
 import { ROLES, WARDS, MEALS, HOSPITAL } from '../data/master.js';
@@ -29,7 +29,7 @@ const NAV = [
   { id: 'laporan', label: 'Laporan', icon: BarChart3 },
 ];
 
-export function Sidebar({ onNavigate }) {
+export function Sidebar({ onNavigate, onSignOut }) {
   const page = useStore((s) => s.page);
   const go = useStore((s) => s.go);
   const role = useStore((s) => s.role);
@@ -103,6 +103,10 @@ export function Sidebar({ onNavigate }) {
             ))}
           </select>
         </div>
+        <button className="nav-item" onClick={onSignOut} title="Keluar">
+          <LogOut size={18} aria-hidden />
+          <span className="nav-text">Keluar</span>
+        </button>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <button className="nav-item" style={{ width: 'auto', flex: 1 }} aria-current={page === 'pengaturan' ? 'page' : undefined} onClick={() => nav('pengaturan')} title="Pengaturan">
             <Settings size={18} aria-hidden />
