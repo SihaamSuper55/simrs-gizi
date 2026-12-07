@@ -1,6 +1,6 @@
 # SIMRS · Instalasi Gizi — RS ITS Kelas B (1)
 
-Aplikasi web React untuk instalasi gizi: pasien & asuhan gizi, pesanan diet, menu & produksi, distribusi, stok bahan, dan laporan. Berjalan sepenuhnya di peramban (tanpa API eksternal); data tersimpan di localStorage.
+Aplikasi web React untuk instalasi gizi: pasien & asuhan gizi, pesanan diet, menu & produksi, distribusi, stok bahan, dan laporan. Saat ini data operasional masih dikelola di peramban dan tersimpan di localStorage. Fondasi Supabase tersedia, tetapi aplikasi belum membaca atau menulis data operasional ke database.
 
 ## Menjalankan
 
@@ -9,6 +9,13 @@ npm install
 npm run dev      # mode pengembangan, buka URL yang ditampilkan
 npm run build    # menghasilkan dist/index.html (satu berkas mandiri)
 ```
+
+## Supabase (prototipe)
+
+- Salin `.env.example` menjadi `.env.local`, lalu isi URL proyek dan publishable key Supabase. Jangan masukkan secret/service-role key ke aplikasi browser.
+- Jalankan `supabase/migrations/20261207161500_initial_schema.sql` melalui SQL Editor di dashboard Supabase.
+- Skema awal ini hanya untuk data fiktif prototipe. Kebijakannya memberi semua pengguna terautentikasi akses baca/tulis penuh; jangan gunakan untuk data pasien nyata.
+- Migrasi ini menyiapkan tabel dan RLS, tetapi belum memindahkan seed atau mengganti penyimpanan lokal aplikasi.
 
 ## Struktur
 
