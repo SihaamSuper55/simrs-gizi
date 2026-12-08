@@ -11,6 +11,7 @@ import {
   cycleIndex, estNutrition, allergensOf, allergenById, TRAY_SLOTS,
 } from '../lib/logic.js';
 import { addDays, fmtDate, fmtDay } from '../lib/date.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const fmtQty = (q, unit) => {
   const n = unit === 'butir' || unit === 'buah' ? Math.ceil(q) : Math.round(q * 100) / 100;
@@ -72,8 +73,10 @@ function Rekap() {
   }, [active, groupBy]);
 
   const count = (list, st) => list.filter((o) => o.production === st).length;
-  const move = (list, to, label) => {
-    const r = setProduction(list.map((o) => o.id), to);
+  const move = async (list, to, label) => {
+    const result = await runOnlineAction(() => setProduction(list.map((o) => o.id), to));
+    if (!result.ok) return;
+    const r = result.value;
     toast.success(`${list.length} porsi ${label}${r?.moved ? '; stok bahan dikurangi sesuai resep' : ''}`);
     if (r?.short?.length) toast.warning(`Stok tidak mencukupi: ${r.short.join(', ')}`);
   };
@@ -129,7 +132,7 @@ function Rekap() {
                     <div className="small ink2">Versi {o.version} disetujui: {dietById[o.dietId].name}, {formById[o.formId].name}. Siapkan ulang; label lama tidak berlaku.</div>
                   </div>
                   <ProdStatus status={o.production} />
-                  <button className="btn sm" disabled={!canProduce} onClick={() => { ack(o.id); toast.success('Perubahan ditinjau dapur'); }}>Tandai ditinjau</button>
+                  <button className="btn sm" disabled={!canProduce} onClick={() => runOnlineAction(() => ack(o.id), () => toast.success('Perubahan ditinjau dapur'))}>Tandai ditinjau</button>
                   <button className="btn sm ghost" onClick={() => openOrder(o.id)}>Buka</button>
                 </div>
               );

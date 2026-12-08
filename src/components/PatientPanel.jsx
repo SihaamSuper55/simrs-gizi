@@ -6,6 +6,7 @@ import { AllergyFlag, PuasaFlag, Field, Modal, Kv, OrderStatus, DistStatus, useD
 import { ALLERGENS, MEALS } from '../data/master.js';
 import { dietById, formById, wardById, followUpStatus, distState, intakeAvg, mealById, patientMap } from '../lib/logic.js';
 import { age, fmtDate, fmtTs, todayStr, nowStr, addDays, relTime, parseTs } from '../lib/date.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const STEPS = [
   { id: 'skrining', label: 'Skrining' },
@@ -250,7 +251,7 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const meta = step !== 'monev' ? p.asuhan[step] : null;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     const er = validate(step, v);
     setErrors(er);
@@ -258,10 +259,10 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
       toast.error('Periksa kembali isian yang ditandai.');
       return;
     }
-    save(p.id, step, v);
+    const result = await runOnlineAction(() => save(p.id, step, v), () => toast.success('Catatan asuhan disimpan'));
+    if (!result.ok) return;
     setDirty(false);
     if (step === 'monev') setV(initialFor(p, 'monev'));
-    toast.success('Catatan asuhan disimpan');
   };
 
   const dis = !canEdit;
@@ -520,12 +521,11 @@ function AllergyModal({ p, onClose }) {
   const [note, setNote] = useState(p.allergy.note || '');
   const [err, setErr] = useState('');
   const toggle = (id) => setItems(items.includes(id) ? items.filter((x) => x !== id) : [...items, id]);
-  const submit = () => {
+  const submit = async () => {
     if (status === 'ada' && items.length === 0) return setErr('Pilih minimal satu alergen.');
     if (status === 'ada' && !note.trim()) return setErr('Catat sumber konfirmasi (mis. pasien, keluarga, rekam medis).');
-    setAllergy(p.id, { status, items, note });
-    toast.success('Informasi alergi diperbarui');
-    onClose();
+    const result = await runOnlineAction(() => setAllergy(p.id, { status, items, note }), () => toast.success('Informasi alergi diperbarui'));
+    if (result.ok) onClose();
   };
   return (
     <Modal
@@ -577,7 +577,7 @@ function PuasaModal({ p, onClose }) {
   const [alasan, setAlasan] = useState(p.puasa?.alasan || '');
   const [errors, setErrors] = useState({});
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const submit = () => {
+  const submit = async () => {
     const e = {};
     if (!mulai) e.mulai = 'Isi waktu mulai.';
     if (!selesai) e.selesai = 'Isi waktu selesai.';
@@ -585,9 +585,11 @@ function PuasaModal({ p, onClose }) {
     if (!alasan.trim()) e.alasan = 'Alasan puasa wajib diisi.';
     setErrors(e);
     if (Object.keys(e).length) return;
-    setPuasa(p.id, { mulai, selesai, alasan });
-    toast.success('Status puasa disimpan; pesanan pada rentang ini ditahan');
-    onClose();
+    const result = await runOnlineAction(
+      () => setPuasa(p.id, { mulai, selesai, alasan }),
+      () => toast.success('Status puasa disimpan; pesanan pada rentang ini ditahan'),
+    );
+    if (result.ok) onClose();
   };
   return (
     <>
@@ -625,9 +627,9 @@ function PuasaModal({ p, onClose }) {
           confirmLabel="Akhiri puasa"
           tone="primary"
           onCancel={() => setConfirmEnd(false)}
-          onConfirm={() => {
-            setPuasa(p.id, null);
-            toast.success('Status puasa diakhiri');
+          onConfirm={async () => {
+            const result = await runOnlineAction(() => setPuasa(p.id, null), () => toast.success('Status puasa diakhiri'));
+            if (!result.ok) return;
             setConfirmEnd(false);
             onClose();
           }}

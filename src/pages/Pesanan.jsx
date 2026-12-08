@@ -5,6 +5,7 @@ import { useStore, CAN, CAN_REASON } from '../store.js';
 import { Header, GlobalFilters, useFilterContext } from '../components/Shell.jsx';
 import { OrderStatus, ProdStatus, DistStatus, Tabs, EmptyState } from '../components/ui.jsx';
 import { patientMap, filterOrders, needsReview, dietById, formById, wardById, mealById, distState, conflictSlots, isPuasaFor } from '../lib/logic.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const TABS = [
   { value: 'semua', label: 'Semua' },
@@ -61,8 +62,11 @@ export default function Pesanan({ onMenu }) {
 
   const canVerify = CAN.verify.includes(role);
   const selectable = rows.filter((o) => o.status === 'menunggu');
-  const bulkApprove = () => {
-    sel.forEach((id) => approve(id));
+  const bulkApprove = async () => {
+    for (const id of sel) {
+      const result = await runOnlineAction(() => approve(id));
+      if (!result.ok) return;
+    }
     toast.success(`${sel.length} pesanan disetujui; kebutuhan produksi diperbarui`);
     setSel([]);
   };

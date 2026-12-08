@@ -8,6 +8,7 @@ import {
   dietById, formById, wardById, mealById, componentsForOrder, conflictSlots, isPuasaFor, distState, holdInfo, estNutrition, TRAY_SLOTS, allergenById, intakeAvg,
 } from '../lib/logic.js';
 import { fmtDate, fmtTs, todayStr } from '../lib/date.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 export default function OrderPanel() {
   const panel = useStore((s) => s.panel);
@@ -37,8 +38,7 @@ export default function OrderPanel() {
   const isPast = o.date < todayStr();
 
   const act = (fn, msg) => {
-    fn();
-    toast.success(msg);
+    runOnlineAction(fn, () => toast.success(msg));
   };
 
   return (
@@ -277,11 +277,13 @@ function CancelDialog({ o, onClose }) {
       confirmLabel="Batalkan pesanan"
       cancelLabel="Kembali"
       onCancel={onClose}
-      onConfirm={() => {
+      onConfirm={async () => {
         if (reason.trim().length < 3) return setErr('Tuliskan alasan pembatalan.');
-        cancel(o.id, reason.trim());
-        toast.success(o.status === 'disetujui' ? 'Pesanan dibatalkan; kebutuhan produksi aktif berkurang' : 'Pesanan dibatalkan');
-        onClose();
+        const result = await runOnlineAction(
+          () => cancel(o.id, reason.trim()),
+          () => toast.success(o.status === 'disetujui' ? 'Pesanan dibatalkan; kebutuhan produksi aktif berkurang' : 'Pesanan dibatalkan'),
+        );
+        if (result.ok) onClose();
       }}
     >
       <p className="ink2">
@@ -310,11 +312,13 @@ function RevisionDialog({ o, onClose }) {
       footer={
         <>
           <button className="btn" onClick={onClose}>Batal</button>
-          <button className="btn primary" onClick={() => {
+          <button className="btn primary" onClick={async () => {
             if (note.trim().length < 5) return setErr('Jelaskan bagian yang perlu diperbaiki.');
-            rev(o.id, note.trim());
-            toast.success('Pesanan dikembalikan untuk revisi');
-            onClose();
+            const result = await runOnlineAction(
+              () => rev(o.id, note.trim()),
+              () => toast.success('Pesanan dikembalikan untuk revisi'),
+            );
+            if (result.ok) onClose();
           }}>Kirim catatan revisi</button>
         </>
       }

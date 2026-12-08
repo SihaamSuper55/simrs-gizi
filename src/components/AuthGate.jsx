@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import App from '../App.jsx';
 import { supabase } from '../lib/supabaseClient.js';
+import { useStore } from '../store.js';
 import { BrandMark } from './Shell.jsx';
 
 export default function AuthGate() {
@@ -11,6 +12,8 @@ export default function AuthGate() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [dataStatus, setDataStatus] = useState('idle');
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -38,6 +41,31 @@ export default function AuthGate() {
       subscription.unsubscribe();
     };
   }, []);
+
+  const userId = session?.user?.id;
+  useEffect(() => {
+    if (!userId) {
+      setDataStatus('idle');
+      return undefined;
+    }
+
+    let active = true;
+    setDataStatus('loading');
+    useStore.getState().loadOnlineData()
+      .then(() => {
+        if (active) setDataStatus('ready');
+      })
+      .catch((loadError) => {
+        if (active) {
+          setError(loadError instanceof Error ? loadError.message : 'Data online tidak dapat dimuat.');
+          setDataStatus('error');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, loadAttempt]);
 
   const signIn = async (event) => {
     event.preventDefault();
@@ -72,7 +100,33 @@ export default function AuthGate() {
     return <main className="auth-screen" aria-live="polite">Memeriksa sesi...</main>;
   }
 
-  if (session) return <App onSignOut={signOut} />;
+  if (session && dataStatus !== 'ready' && dataStatus !== 'error') {
+    return <main className="auth-screen" aria-live="polite">Memuat data online...</main>;
+  }
+
+  if (session && dataStatus === 'ready') return <App onSignOut={signOut} />;
+
+  if (session && dataStatus === 'error') {
+    return (
+      <main className="auth-screen">
+        <section className="auth-card" aria-labelledby="data-load-title">
+          <div className="auth-brand">
+            <div className="auth-brand-mark"><BrandMark size={28} /></div>
+            <div>
+              <div className="auth-brand-name">SIMRS · Instalasi Gizi</div>
+              <div className="auth-brand-sub">RS ITS Kelas B (1)</div>
+            </div>
+          </div>
+          <h1 id="data-load-title">Data online tidak termuat</h1>
+          <p className="auth-error mt16" role="alert">{error}</p>
+          <div className="row mt16">
+            <button className="btn primary" onClick={() => { setError(''); setLoadAttempt((attempt) => attempt + 1); }}>Coba lagi</button>
+            <button className="btn" onClick={signOut}>Keluar</button>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="auth-screen">

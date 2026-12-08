@@ -1,23 +1,8 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
-import { createSeed } from './data/seed.js';
 import { ROLES, MEALS } from './data/master.js';
 import { todayStr, nowStr, fmtTime } from './lib/date.js';
 import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor } from './lib/logic.js';
-
-const STORAGE_KEY = 'simrs-gizi-rsits-b1';
-
-const safeStorage = createJSONStorage(() => {
-  try {
-    const t = '__t';
-    window.localStorage.setItem(t, t);
-    window.localStorage.removeItem(t);
-    return window.localStorage;
-  } catch {
-    const mem = {};
-    return { getItem: (k) => mem[k] ?? null, setItem: (k, v) => (mem[k] = v), removeItem: (k) => delete mem[k] };
-  }
-});
+import { loadOnlineData, persistOnlineDataChanges } from './lib/onlineData.js';
 
 export const roleById = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 
@@ -52,15 +37,22 @@ function pageFromHash() {
   return VALID_PAGES.includes(h) ? h : 'ringkasan';
 }
 
-export const useStore = create(
-  persist(
-    (set, get) => {
+export const useStore = create((set, get) => {
       const me = () => roleById[get().role];
+      let mutationQueue = Promise.resolve();
       const mutate = (fn) => {
-        const d = structuredClone(get().data);
-        const out = fn(d);
-        set({ data: d });
-        return out;
+        const run = async () => {
+          const previous = get().data;
+          if (!previous) throw new Error('Online application data is not loaded.');
+          const next = structuredClone(previous);
+          const out = fn(next);
+          await persistOnlineDataChanges(previous, next);
+          set({ data: next });
+          return out;
+        };
+        const operation = mutationQueue.then(run);
+        mutationQueue = operation.catch(() => undefined);
+        return operation;
       };
       const log = (d, text, extra = {}) => {
         d.idSeq = (d.idSeq || 0) + 1;
@@ -75,7 +67,7 @@ export const useStore = create(
       };
 
       return {
-        data: createSeed(),
+        data: null,
         role: 'kepala',
         filters: { date: todayStr(), wardId: 'semua', meal: defaultMeal() },
         page: pageFromHash(),
@@ -84,6 +76,12 @@ export const useStore = create(
         modal: null, // {type, orderId}
         sidebarCollapsed: false,
         focus: null, // petunjuk sorot di halaman tujuan
+
+        loadOnlineData: async () => {
+          const data = await loadOnlineData();
+          set({ data });
+          return data;
+        },
 
         // ---------- UI ----------
         setRole: (role) => set({ role }),
@@ -108,7 +106,6 @@ export const useStore = create(
         openModal: (type, orderId, extra = {}) => set({ modal: { type, orderId, ...extra } }),
         closeModal: () => set({ modal: null }),
         toggleSidebar: () => set({ sidebarCollapsed: !get().sidebarCollapsed }),
-        reseed: () => set({ data: createSeed(), panel: null, modal: null, orderForm: null }),
 
         // ---------- Pasien & asuhan ----------
         saveAsuhan: (pid, section, values) =>
@@ -416,19 +413,7 @@ export const useStore = create(
             log(d, `Stok ${item.name} ${type === 'masuk' ? 'masuk' : 'keluar'} ${q} ${item.unit}`, { kind: 'stok' });
           }),
       };
-    },
-    {
-      name: STORAGE_KEY,
-      storage: safeStorage,
-      version: 1,
-      partialize: (s) => ({ data: s.data, role: s.role, sidebarCollapsed: s.sidebarCollapsed }),
-      onRehydrateStorage: () => (state) => {
-        // Data operasional disusun untuk tanggal layanan berjalan.
-        if (state && state.data?.seedDate !== todayStr()) state.reseed();
-      },
-    },
-  ),
-);
+    });
 
 export const useMe = () => useStore((s) => roleById[s.role]);
 export const useCan = (perm) => useStore((s) => CAN[perm].includes(s.role));
@@ -439,6 +424,3 @@ if (typeof window !== 'undefined') {
     if (VALID_PAGES.includes(h) && useStore.getState().page !== h) useStore.setState({ page: h, panel: null });
   });
 }
-
-// Pemeliharaan: memuat ulang isi awal data dari konsol pengembang.
-if (typeof window !== 'undefined') window.simrsGizi = { muatUlangDataAwal: () => useStore.getState().reseed() };

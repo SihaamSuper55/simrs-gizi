@@ -7,6 +7,7 @@ import { DIETS, FORMS, MEALS } from '../data/master.js';
 import { wardById, dietById, formById, isPuasaFor, conflictSlots, allergenById } from '../lib/logic.js';
 import { todayStr, fmtDate } from '../lib/date.js';
 import { DISHES } from '../data/master.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 export default function OrderForm() {
   const opts = useStore((s) => s.orderForm);
@@ -87,13 +88,20 @@ export default function OrderForm() {
     return Object.keys(e).length === 0;
   };
 
-  const submit = (action) => {
+  const submit = async (action) => {
     if (!validate()) {
       toast.error('Formulir belum lengkap. Periksa isian yang ditandai.');
       return;
     }
-    const ids = saveOrder({ ...v, editId: editing?.id }, action);
-    if (action === 'setujui') ids.forEach((id) => approveOrder(id));
+    const saved = await runOnlineAction(() => saveOrder({ ...v, editId: editing?.id }, action));
+    if (!saved.ok) return;
+    const ids = saved.value;
+    if (action === 'setujui') {
+      for (const id of ids) {
+        const approved = await runOnlineAction(() => approveOrder(id));
+        if (!approved.ok) return;
+      }
+    }
     const msg = action === 'draf' ? 'Draf pesanan disimpan' : action === 'setujui' ? `${ids.length} pesanan disetujui; kebutuhan produksi diperbarui` : `${ids.length} pesanan diajukan untuk verifikasi`;
     toast.success(msg);
     close();

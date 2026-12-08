@@ -243,6 +243,11 @@ p { margin: 0; }
 .callout.green { background: var(--green-bg); border-color: #c5e0cf; color: #1f5a3d; }
 .callout.gray { background: var(--gray-bg); border-color: var(--border); color: var(--ink-2); }
 .callout .callout-t { font-weight: 600; }
+.db-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.db-count { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); }
+.db-count span { color: var(--ink-2); font-size: 13px; }
+.db-count strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .db-counts { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Status ---------- */
 .pill { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 12px; font-size: 12.5px; font-weight: 550; white-space: nowrap; flex-shrink: 0; }

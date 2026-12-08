@@ -6,6 +6,7 @@ import { Header } from '../components/Shell.jsx';
 import { Pill, Modal, Field, Segmented, EmptyState, useDirtyGuard } from '../components/ui.jsx';
 import { stockStatus } from '../lib/logic.js';
 import { fmtDate, fmtTs, todayStr, addDays } from '../lib/date.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const fmtN = (n, unit) => (unit === 'butir' || unit === 'buah' || unit === 'botol' ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString('id-ID');
 
@@ -106,7 +107,7 @@ function MoveModal({ type, item, onClose }) {
   const [v, setV] = useState(init);
   const [errors, setErrors] = useState({});
   const [guard, dialog] = useDirtyGuard(JSON.stringify(v) !== JSON.stringify(init));
-  const submit = () => {
+  const submit = async () => {
     const e = {};
     const q = Number(String(v.qty).replace(',', '.'));
     if (!v.qty || Number.isNaN(q) || q <= 0) e.qty = 'Isi jumlah lebih dari 0.';
@@ -117,9 +118,11 @@ function MoveModal({ type, item, onClose }) {
     if (type === 'masuk' && (!v.exp || v.exp < todayStr())) e.exp = 'Tanggal kedaluwarsa tidak boleh lewat.';
     setErrors(e);
     if (Object.keys(e).length) return;
-    move(item.id, { type, qty: q, note: v.note.trim(), batch: v.batch.trim(), exp: v.exp });
-    toast.success(`Stok ${item.name} ${type === 'masuk' ? 'bertambah' : 'berkurang'} ${q} ${item.unit}`);
-    onClose();
+    const result = await runOnlineAction(
+      () => move(item.id, { type, qty: q, note: v.note.trim(), batch: v.batch.trim(), exp: v.exp }),
+      () => toast.success(`Stok ${item.name} ${type === 'masuk' ? 'bertambah' : 'berkurang'} ${q} ${item.unit}`),
+    );
+    if (result.ok) onClose();
   };
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   return (

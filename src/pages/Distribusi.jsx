@@ -7,6 +7,7 @@ import { Segmented, DistStatus, AllergyFlag, PuasaFlag, EmptyState } from '../co
 import { WARDS } from '../data/master.js';
 import { patientMap, filterOrders, distState, holdInfo, dietById, formById, wardById, mealById, isLate, isPuasaFor, conflictSlots } from '../lib/logic.js';
 import { fmtTime } from '../lib/date.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 export default function Distribusi({ onMenu }) {
   const data = useStore((s) => s.data);
@@ -31,9 +32,9 @@ export default function Distribusi({ onMenu }) {
   const counts = ['menunggu', 'siap', 'dalam_pengiriman', 'diterima', 'ditahan'].reduce((m, k) => ((m[k] = orders.filter((r) => r.st === k).length), m), {});
   const wards = filters.wardId === 'semua' ? WARDS : WARDS.filter((w) => w.id === filters.wardId);
 
-  const sendAll = (list) => {
-    const n = startDelivery(list.map((r) => r.o.id));
-    toast.success(`${n} pengiriman dimulai`);
+  const sendAll = async (list) => {
+    const result = await runOnlineAction(() => startDelivery(list.map((r) => r.o.id)));
+    if (result.ok) toast.success(`${result.value} pengiriman dimulai`);
   };
 
   return (
@@ -212,7 +213,7 @@ function Actions({ r, canDist, compact }) {
     <div className="dc-actions">
       {st === 'menunggu' && <span className="xs muted">Menunggu dapur ({o.production === 'disiapkan' ? 'sedang disiapkan' : 'belum dimulai'})</span>}
       {st === 'siap' && (
-        <button className={`${cls} primary`} disabled={!canDist} onClick={() => { startDelivery([o.id]); toast.success('Pengiriman dimulai'); }}>
+        <button className={`${cls} primary`} disabled={!canDist} onClick={() => runOnlineAction(() => startDelivery([o.id]), () => toast.success('Pengiriman dimulai'))}>
           <Play size={14} /> Mulai Pengiriman
         </button>
       )}
@@ -228,7 +229,7 @@ function Actions({ r, canDist, compact }) {
       )}
       {st === 'diterima' && o.intake && <span className="xs" style={{ color: 'var(--green)', display: 'inline-flex', gap: 4, alignItems: 'center' }}><CheckCircle2 size={12} /> Asupan tercatat</span>}
       {st === 'ditahan' && hold?.kind === 'manual' && (
-        <button className={cls} disabled={!canDist} onClick={() => { release(o.id); toast.success('Penahanan dilepas'); }}>Lepas penahanan</button>
+        <button className={cls} disabled={!canDist} onClick={() => runOnlineAction(() => release(o.id), () => toast.success('Penahanan dilepas'))}>Lepas penahanan</button>
       )}
       {st === 'ditahan' && hold?.kind !== 'manual' && (
         <button className={cls} onClick={() => openOrder(o.id)}>Lihat pesanan</button>

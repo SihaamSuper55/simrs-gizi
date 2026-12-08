@@ -7,6 +7,7 @@ import { DISHES, HOSPITAL, INTAKE_LEVELS, STAFF } from '../data/master.js';
 import { componentsForOrder, conflictSlots, alternativesFor, allergenById, dietById, formById, wardById, mealById, TRAY_SLOTS } from '../lib/logic.js';
 import { fmtDate, fmtTs, age, todayStr } from '../lib/date.js';
 import { saveFile } from '../lib/export.js';
+import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 export default function GlobalModals() {
   const modal = useStore((s) => s.modal);
@@ -38,10 +39,12 @@ function ResolveModal({ o, p, data, onClose }) {
   const resolve = useStore((s) => s.resolveAllergy);
   const slots = conflictSlots(data, o, p);
   const [choice, setChoice] = useState(() => Object.fromEntries(slots.map((s) => [s.slot, alternativesFor(s.slot, p.allergy.items)[0]?.id || 'none'])));
-  const submit = () => {
-    resolve(o.id, choice);
-    toast.success('Komponen pengganti ditetapkan; konflik alergi selesai');
-    onClose();
+  const submit = async () => {
+    const result = await runOnlineAction(
+      () => resolve(o.id, choice),
+      () => toast.success('Komponen pengganti ditetapkan; konflik alergi selesai'),
+    );
+    if (result.ok) onClose();
   };
   return (
     <Modal title="Tentukan komponen pengganti" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan pengganti</button></>}>
@@ -74,7 +77,7 @@ function IntakeModal({ o, p, data, onClose }) {
   const [grams, setGrams] = useState(Object.fromEntries(keys.map((k) => [k.key, ''])));
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState({});
-  const submit = () => {
+  const submit = async () => {
     const e = {};
     if (method === 'visual') keys.forEach((k) => items[k.key] == null && (e[k.key] = 'Pilih estimasi'));
     else keys.forEach((k) => {
@@ -83,9 +86,11 @@ function IntakeModal({ o, p, data, onClose }) {
     });
     setErrors(e);
     if (Object.keys(e).length) return toast.error('Lengkapi catatan setiap komponen.');
-    record(o.id, method === 'visual' ? { method, items, grams: null, note } : { method, items: null, grams: Object.fromEntries(Object.entries(grams).map(([k, v]) => [k, Number(v)])), note });
-    toast.success('Catatan asupan disimpan');
-    onClose();
+    const result = await runOnlineAction(
+      () => record(o.id, method === 'visual' ? { method, items, grams: null, note } : { method, items: null, grams: Object.fromEntries(Object.entries(grams).map(([k, v]) => [k, Number(v)])), note }),
+      () => toast.success('Catatan asupan disimpan'),
+    );
+    if (result.ok) onClose();
   };
   return (
     <Modal title="Catat asupan & sisa makanan" size="wide" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan catatan</button></>}>
@@ -174,8 +179,9 @@ function labelHtml(o, p) {
 function LabelModal({ o, p, onClose }) {
   const mark = useStore((s) => s.markLabelPrinted);
   const invalid = o.status !== 'disetujui' || o.labelValid === false;
-  const print = () => {
-    mark(o.id);
+  const print = async () => {
+    const result = await runOnlineAction(() => mark(o.id));
+    if (!result.ok) return;
     try {
       window.print();
     } catch {
@@ -186,7 +192,8 @@ function LabelModal({ o, p, onClose }) {
   const download = async () => {
     try {
       await saveFile(`label-${o.id}.html`, labelHtml(o, p), 'text/html;charset=utf-8');
-      mark(o.id);
+      const result = await runOnlineAction(() => mark(o.id));
+      if (!result.ok) return;
       toast.success('Berkas label disiapkan untuk dicetak');
     } catch {
       toast.error('Unduhan dibatalkan.');
@@ -220,11 +227,13 @@ function ReceiveModal({ o, p, onClose }) {
   const [receiver, setReceiver] = useState('');
   const [err, setErr] = useState('');
   const ok = c1 && c2 && receiver.trim().length >= 3;
-  const submit = () => {
+  const submit = async () => {
     if (!ok) return setErr('Lengkapi pencocokan identitas dan nama penerima.');
-    confirm(o.id, receiver.trim());
-    toast.success(`Makanan diterima — ${p.name}`);
-    onClose();
+    const result = await runOnlineAction(
+      () => confirm(o.id, receiver.trim()),
+      () => toast.success(`Makanan diterima — ${p.name}`),
+    );
+    if (result.ok) onClose();
   };
   return (
     <Modal
@@ -276,11 +285,10 @@ function HoldModal({ o, p, onClose }) {
       title="Tahan pengiriman"
       size="narrow"
       onClose={onClose}
-      footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn danger" onClick={() => {
+      footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn danger" onClick={async () => {
         if (reason.trim().length < 3) return setErr('Tuliskan alasan penahanan.');
-        hold(o.id, reason.trim());
-        toast.success('Pengiriman ditahan');
-        onClose();
+        const result = await runOnlineAction(() => hold(o.id, reason.trim()), () => toast.success('Pengiriman ditahan'));
+        if (result.ok) onClose();
       }}>Tahan Pengiriman</button></>}
     >
       <Ident o={o} p={p} />

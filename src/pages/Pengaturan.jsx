@@ -1,8 +1,10 @@
-import { Check, Minus } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Check, Database, Minus, RefreshCw } from 'lucide-react';
 import { useStore, CAN } from '../store.js';
 import { Header } from '../components/Shell.jsx';
 import { Kv } from '../components/ui.jsx';
 import { HOSPITAL, MEALS, DIETS, FORMS, ROLES, WARDS, ALLERGENS } from '../data/master.js';
+import { supabase } from '../lib/supabaseClient.js';
 
 const PERMS = [
   ['order', 'Membuat & mengubah pesanan diet'],
@@ -17,6 +19,41 @@ const PERMS = [
 export default function Pengaturan({ onMenu }) {
   const collapsed = useStore((s) => s.sidebarCollapsed);
   const toggle = useStore((s) => s.toggleSidebar);
+  const [database, setDatabase] = useState({ status: 'loading', counts: null, error: '' });
+
+  const checkDatabase = useCallback(async () => {
+    setDatabase({ status: 'loading', counts: null, error: '' });
+    try {
+      const results = await Promise.all([
+        supabase.from('patients').select('id', { count: 'exact', head: true }),
+        supabase.from('orders').select('id', { count: 'exact', head: true }),
+        supabase.from('stock_items').select('id', { count: 'exact', head: true }),
+      ]);
+      const failed = results.find((result) => result.error);
+      if (failed) throw new Error(failed.error.message);
+
+      setDatabase({
+        status: 'connected',
+        counts: {
+          patients: results[0].count ?? 0,
+          orders: results[1].count ?? 0,
+          stock: results[2].count ?? 0,
+        },
+        error: '',
+      });
+    } catch (error) {
+      setDatabase({
+        status: 'error',
+        counts: null,
+        error: error instanceof Error ? error.message : 'Tidak dapat membaca database.',
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    checkDatabase();
+  }, [checkDatabase]);
+
   return (
     <>
       <Header title="Pengaturan" context={`${HOSPITAL.name} · ${HOSPITAL.system} · ${HOSPITAL.module}`} onMenu={onMenu} />
@@ -26,6 +63,32 @@ export default function Pengaturan({ onMenu }) {
           <div className="card-b">
             <Kv items={[['Rumah sakit', <b key="r">{HOSPITAL.name}</b>], ['Sistem', HOSPITAL.system], ['Modul', HOSPITAL.module], ['Alamat', HOSPITAL.address], ['Bangsal terlayani', WARDS.map((w) => `${w.name} (${w.desc})`).join(', ')]]} />
             <p className="xs muted mt12">Identitas ini dipakai pada sidebar, header, laporan, label makanan, dan hasil cetak.</p>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-h">
+            <Database size={17} aria-hidden />
+            <h3 style={{ flex: 1 }}>Koneksi database Supabase</h3>
+            <button className="btn sm" onClick={checkDatabase} disabled={database.status === 'loading'}>
+              <RefreshCw size={14} aria-hidden />
+              Periksa ulang
+            </button>
+          </div>
+          <div className="card-b col gap12">
+            <p className="small muted">Pemeriksaan ini membaca jumlah baris dari tabel Supabase untuk memverifikasi koneksi database.</p>
+            {database.status === 'loading' && <div className="callout gray" role="status">Menghubungi database Supabase...</div>}
+            {database.status === 'error' && <div className="callout red" role="alert"><div><div className="callout-t">Query database gagal</div>{database.error}</div></div>}
+            {database.status === 'connected' && (
+              <>
+                <div className="callout green" role="status">Berhasil terhubung dan membaca data dari Supabase.</div>
+                <div className="db-counts">
+                  <div className="db-count"><span>Pasien</span><strong>{database.counts.patients}</strong></div>
+                  <div className="db-count"><span>Pesanan</span><strong>{database.counts.orders}</strong></div>
+                  <div className="db-count"><span>Item stok</span><strong>{database.counts.stock}</strong></div>
+                </div>
+              </>
+            )}
           </div>
         </section>
 
