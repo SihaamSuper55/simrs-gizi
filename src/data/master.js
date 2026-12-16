@@ -1,8 +1,8 @@
-// Master data instalasi gizi — RS ITS Kelas B (1)
+// Master data instalasi gizi — RS ITS
 // Konfigurasi jenis diet, bentuk makanan, jadwal, hidangan, resep, dan bahan.
 
 export const HOSPITAL = {
-  name: 'RS ITS Kelas B (1)',
+  name: 'RS ITS',
   system: 'SIMRS',
   module: 'Instalasi Gizi',
   address: 'Kampus ITS Sukolilo, Surabaya',

@@ -153,9 +153,13 @@ export function summarize(data, filters) {
     review: review.length,
     reviewList: review,
     preparing: active.filter((o) => o.production === 'disiapkan').length,
-    ready: active.filter((o) => o.production === 'siap').length,
+    // Ready in the kitchen and not yet sent out.
+    ready: active.filter((o) => o.production === 'siap' && o.dist !== 'dalam_pengiriman' && o.dist !== 'diterima').length,
+    notStarted: active.filter((o) => o.production === 'belum').length,
     sent: active.filter((o) => o.dist === 'dalam_pengiriman' || o.dist === 'diterima').length,
     received: active.filter((o) => o.dist === 'diterima').length,
+    // Received after the meal's deadline.
+    late: active.filter((o) => o.dist === 'diterima' && isLate(o)).length,
   };
 }
 
@@ -194,6 +198,7 @@ export function convertQty(qty, from, to) {
 /** Kebutuhan bahan untuk sekumpulan pesanan. Bahan dengan satuan tidak cocok ditandai, tidak dihitung. */
 export function ingredientNeeds(data, orders) {
   const need = {};
+  const counted = {}; // itemId -> Set of order ids, so a portion counts once even if two dishes use the item
   for (const o of orders) {
     const comps = componentsForOrder(data, o);
     for (const dishId of Object.values(comps)) {
@@ -202,7 +207,8 @@ export function ingredientNeeds(data, orders) {
         const meta = stockMetaById[itemId];
         const conv = convertQty(qty, unit, meta.unit);
         if (!need[itemId]) need[itemId] = { itemId, qty: 0, unit: meta.unit, recipeUnit: unit, ok: conv != null, portions: 0 };
-        need[itemId].portions += 1;
+        if (!counted[itemId]) counted[itemId] = new Set();
+        if (!counted[itemId].has(o.id)) { counted[itemId].add(o.id); need[itemId].portions += 1; }
         if (conv != null) need[itemId].qty += conv;
       }
     }
@@ -217,6 +223,32 @@ export function stockStatus(item, today) {
   if (item.qty < item.min) return { id: 'menipis', label: 'Di bawah minimum', tone: 'amber' };
   if (daysToExp <= 3) return { id: 'segera', label: `Kedaluwarsa ${daysToExp === 0 ? 'hari ini' : `${daysToExp} hari lagi`}`, tone: 'amber' };
   return { id: 'aman', label: 'Tersedia', tone: 'green' };
+}
+
+// System rules shown on Pengaturan; change them here only.
+export const STOCK_SOON_DAYS = 3; // "Segera kedaluwarsa" window
+export const WHOLE_UNITS = ['butir', 'buah', 'botol']; // counted in whole numbers
+export const REPORT_MAX_DAYS = 31; // longest custom period on Laporan
+
+// Expiry and minimum are checked separately so one item can carry both labels.
+const STOCK_RANK = { kedaluwarsa: 0, habis: 1, menipis: 2, segera: 3, aman: 4 };
+export function stockFlags(s, today) {
+  const days = s.exp ? dayDiff(today, s.exp) : null;
+  const flags = [];
+  if (s.qty <= 0) flags.push({ id: 'habis', label: 'Habis', tone: 'red' });
+  else {
+    if (days !== null && days < 0) flags.push({ id: 'kedaluwarsa', label: 'Kedaluwarsa', tone: 'red' });
+    else if (days !== null && days <= STOCK_SOON_DAYS) flags.push({ id: 'segera', label: 'Segera kedaluwarsa', tone: 'amber' });
+    if (s.qty < s.min) flags.push({ id: 'menipis', label: 'Di bawah minimum', tone: 'amber' });
+  }
+  if (!flags.length) flags.push({ id: 'aman', label: 'Tersedia', tone: 'green' });
+  const rank = Math.min(...flags.map((f) => STOCK_RANK[f.id]));
+  return { flags, rank, days, has: (id) => flags.some((f) => f.id === id) };
+}
+
+/** Stock that may be cooked on `onDate`: expired stock counts as zero. */
+export function usableQty(s, onDate) {
+  return s.exp && dayDiff(onDate, s.exp) < 0 ? 0 : s.qty;
 }
 
 export function estNutrition(components) {
@@ -256,8 +288,8 @@ export const PROD_STATUS = {
 };
 
 export const DIST_STATUS = {
-  menunggu: { label: 'Menunggu', tone: 'gray' },
-  siap: { label: 'Siap dikirim', tone: 'amber' },
+  menunggu: { label: 'Menunggu dapur', tone: 'gray' },
+  siap: { label: 'Siap dikirim', tone: 'primary' },
   dalam_pengiriman: { label: 'Dalam pengiriman', tone: 'amber' },
   diterima: { label: 'Diterima', tone: 'green' },
   ditahan: { label: 'Ditahan', tone: 'red' },

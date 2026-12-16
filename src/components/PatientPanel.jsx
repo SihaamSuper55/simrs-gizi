@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { X, Plus, ShieldQuestion, MoonStar, Check, ChevronDown, ChevronRight, Lock, ClipboardList } from 'lucide-react';
+import { X, Plus, ShieldQuestion, MoonStar, Check, ChevronDown, Lock, ClipboardList } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
-import { AllergyFlag, PuasaFlag, Field, Modal, Kv, OrderStatus, DistStatus, useDirtyGuard, ConfirmDialog, Drawer, EmptyState } from './ui.jsx';
+import { AllergyFlag, PuasaFlag, Field, Modal, Kv, OrderStatus, DistStatus, useDirtyGuard, ConfirmDialog, Drawer, EmptyState, Sep } from './ui.jsx';
 import { ALLERGENS, MEALS } from '../data/master.js';
-import { dietById, formById, wardById, followUpStatus, distState, intakeAvg, mealById, patientMap } from '../lib/logic.js';
-import { age, fmtDate, fmtTs, todayStr, nowStr, addDays, relTime, parseTs } from '../lib/date.js';
+import { dietById, formById, wardById, followUpStatus, distState, intakeAvg, mealById } from '../lib/logic.js';
+import { age, fmtDate, fmtTs, todayStr, nowStr, addDays, parseTs } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const STEPS = [
@@ -47,6 +47,8 @@ export default function PatientPanel() {
   }, [panel.id, panel.step]);
 
   if (!p) return null;
+  // Fast still running or scheduled; an ended fast is history only.
+  const puasaActive = Boolean(p.puasa && p.puasa.selesai > nowStr());
   const canEdit = CAN.asuhan.includes(role);
   const canOrder = CAN.order.includes(role);
   const today = todayStr();
@@ -63,9 +65,9 @@ export default function PatientPanel() {
       <div className="drawer-h">
         <div className="col" style={{ flex: 1 }}>
           <div className="xs muted">Detail pasien</div>
-          <h2 style={{ fontSize: 18, lineHeight: 1.25, overflowWrap: 'anywhere' }}>{p.name}</h2>
+          <h2 style={{ fontSize: 'var(--fs-lg)', lineHeight: 1.25, overflowWrap: 'anywhere' }}>{p.name}</h2>
           <div className="small ink2">
-            No. RM <b className="num">{p.rm}</b> · {p.sex === 'L' ? 'Laki-laki' : 'Perempuan'} · {age(p.birth, today)}
+            No. RM <b>{p.rm}</b><Sep />{p.sex === 'L' ? 'Laki-laki' : 'Perempuan'}<Sep />{age(p.birth, today)}
           </div>
         </div>
         <button className="btn ghost icon" onClick={() => guard(close)} aria-label="Tutup panel">
@@ -80,18 +82,15 @@ export default function PatientPanel() {
         {p.allergy.status === 'belum_dikaji' && (
           <div className="callout amber mt8">
             <ShieldQuestion size={16} />
-            <div>
-              <div className="callout-t">Informasi alergi belum dikaji</div>
-              Berbeda dengan “tidak ada alergi yang diketahui”: pasien belum pernah ditanya. Konfirmasi dengan pasien atau keluarga.
-            </div>
+            <div>Pasien belum pernah ditanya soal alergi. Konfirmasi dengan pasien atau keluarga sebelum makanan disajikan.</div>
           </div>
         )}
-        {p.puasa && (
+        {puasaActive && (
           <div className="callout amber mt8">
             <MoonStar size={16} />
             <div>
               <div className="callout-t">Puasa: {p.puasa.alasan}</div>
-              Berlaku {fmtTs(p.puasa.mulai)} sampai {fmtTs(p.puasa.selesai)}. Pesanan pada rentang ini tidak dihitung sebagai porsi aktif dan pengirimannya ditahan. Ditetapkan oleh {p.puasa.by}.
+              Berlaku {fmtTs(p.puasa.mulai)} sampai {fmtTs(p.puasa.selesai)}. Makanan pada rentang ini tidak dikirim ke pasien. Ditetapkan oleh {p.puasa.by}.
             </div>
           </div>
         )}
@@ -99,29 +98,29 @@ export default function PatientPanel() {
         <div className="mt16">
           <Kv
             items={[
-              ['Tanggal lahir', `${fmtDate(p.birth)} (${age(p.birth, today)})`],
+              ['Tanggal lahir', fmtDate(p.birth)],
               ['Lokasi perawatan', `Bangsal ${wardById[p.wardId].name} (${wardById[p.wardId].desc}) · TT ${p.bed}`],
               ['Masuk rawat', fmtDate(p.admitDate)],
               ['Diet aktif', <b key="d">{dietById[p.dietId].name}</b>],
               ['Bentuk makanan', formById[p.formId].name],
               ['Penanggung jawab', p.pj],
-              ['Tindak lanjut', f.label],
+              ['Tindak lanjut', f.id === 'ulang' ? 'Skrining ulang' : f.label],
             ]}
           />
         </div>
 
-        <div className="row wrap mt12">
-          <button className="btn primary sm" disabled={!canOrder} onClick={() => guard(() => openOrderForm({ patientId: p.id }))}>
+        {(canOrder || CAN.clinical.includes(role)) && <div className="row wrap mt12">
+          {canOrder && <button className="btn primary sm" onClick={() => guard(() => openOrderForm({ patientId: p.id }))}>
             <Plus size={15} /> Buat pesanan diet
-          </button>
-          <button className="btn sm" disabled={!CAN.clinical.includes(role)} onClick={() => setModal('alergi')}>
-            Kaji alergi
-          </button>
-          <button className="btn sm" disabled={!CAN.clinical.includes(role)} onClick={() => setModal('puasa')}>
-            {p.puasa ? 'Ubah status puasa' : 'Atur puasa'}
-          </button>
-        </div>
-        {!canOrder && <div className="xs muted mt4">{CAN_REASON.order}</div>}
+          </button>}
+          {CAN.clinical.includes(role) && <button className="btn sm" onClick={() => setModal('alergi')}>
+            {p.allergy.status === 'belum_dikaji' ? 'Kaji alergi' : 'Perbarui alergi'}
+          </button>}
+          {CAN.clinical.includes(role) && <button className="btn sm" onClick={() => setModal('puasa')}>
+            {puasaActive ? 'Ubah status puasa' : 'Atur puasa'}
+          </button>}
+        </div>}
+        {!canOrder && <div className="xs muted mt12">{CAN.clinical.includes(role) ? CAN_REASON.order : 'Pesanan, alergi, dan puasa dikelola Dietisien atau Kepala Instalasi Gizi. Anda dapat melihat data pasien.'}</div>}
 
         <div className="section-title mt16">Pesanan hari ini</div>
         <div className="table-wrap mt8">
@@ -134,8 +133,8 @@ export default function PatientPanel() {
                     {order ? (
                       <div className="col" style={{ gap: 2 }}>
                         <span className="small">
-                          {dietById[order.dietId].short} · {formById[order.formId].name}
-                          {pending && <span className="muted"> → v{pending.version} menunggu</span>}
+                          {dietById[order.dietId].name}<Sep />{formById[order.formId].name}
+                          {pending && <span className="muted"> → perubahan menunggu verifikasi</span>}
                         </span>
                       </div>
                     ) : (
@@ -159,19 +158,21 @@ export default function PatientPanel() {
             <div className="stepper" role="tablist" aria-label="Langkah asuhan gizi">
               {STEPS.map((s, i) => {
                 const done = stepDone(p, s.id);
+                // Not at risk at screening: later steps are not required (still editable).
+                const skip = !done && s.id !== 'skrining' && p.asuhan.skrining?.hasil === 'tidak';
                 return (
                   <button
                     key={s.id}
                     role="tab"
                     aria-selected={step === s.id}
-                    className={`step ${done ? 'done' : 'todo'}`}
+                    className={`step ${done ? 'done' : skip ? 'skip' : 'todo'}`}
                     onClick={() => guard(() => { setDirty(false); setStep(s.id); })}
                   >
+                    <span className="step-name">{s.label}</span>
                     <span className="step-top">
                       <span className="step-dot">{done ? <Check size={11} strokeWidth={3} /> : <span style={{ fontSize: 10, fontWeight: 700 }}>{i + 1}</span>}</span>
-                      {done ? 'Tercatat' : 'Belum'}
+                      {done ? 'Tercatat' : skip ? 'Tidak perlu' : 'Belum'}
                     </span>
-                    <span className="step-name">{s.label}</span>
                   </button>
                 );
               })}
@@ -256,7 +257,7 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
     const er = validate(step, v);
     setErrors(er);
     if (Object.keys(er).length) {
-      toast.error('Periksa kembali isian yang ditandai.');
+      toast.error('Periksa kembali isian yang ditandai');
       return;
     }
     const result = await runOnlineAction(() => save(p.id, step, v), () => toast.success('Catatan asuhan disimpan'));
@@ -282,8 +283,8 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
           <Field label="Hasil skrining" required error={err('hasil')} htmlFor="s-hasil" hint="Hasil diisi petugas berdasarkan formulir skrining yang berlaku.">
             <select id="s-hasil" className={`select ${inv('hasil')}`} value={v.hasil} onChange={set('hasil')} disabled={dis}>
               <option value="belum">Belum dilakukan</option>
-              <option value="tidak">Tidak berisiko — skrining ulang berkala</option>
-              <option value="berisiko">Berisiko — rujuk asesmen gizi</option>
+              <option value="tidak">Tidak berisiko (skrining ulang)</option>
+              <option value="berisiko">Berisiko (rujuk asesmen gizi)</option>
             </select>
           </Field>
           <Field label="Formulir / instrumen" required error={err('instrumen')} htmlFor="s-ins">
@@ -311,6 +312,13 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
               </div>
             </Field>
           </div>
+          {(() => {
+            const bb = parseFloat(String(v.bb).replace(',', '.'));
+            const tb = parseFloat(String(v.tb).replace(',', '.'));
+            if (!(bb > 0 && tb > 0)) return null;
+            const imt = bb / (tb / 100) ** 2;
+            return <div className="small ink2">IMT: <b className="num">{imt.toFixed(1).replace('.', ',')}</b> kg/m²</div>;
+          })()}
           {(p.asuhan.asesmen.bbHistory || []).length > 0 && (
             <div>
               <div className="field-label">Riwayat perubahan berat badan</div>
@@ -347,7 +355,7 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
       )}
 
       {step === 'diagnosis' && (
-        <Field label="Diagnosis gizi" required error={err('teks')} htmlFor="d-t" hint="Ditetapkan oleh dietisien. Sistem tidak menyusun diagnosis otomatis.">
+        <Field label="Diagnosis gizi" required error={err('teks')} htmlFor="d-t" hint="Gunakan format PES: masalah, penyebab, tanda/gejala.">
           <textarea id="d-t" className={`textarea ${inv('teks')}`} style={{ minHeight: 110 }} value={v.teks} onChange={set('teks')} disabled={dis} />
         </Field>
       )}
@@ -355,13 +363,13 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
       {step === 'intervensi' && (
         <div className="col gap12">
           <div className="grid2">
-            <Field label="Target energi" required error={err('energi')} htmlFor="i-e" hint="Diisi dietisien">
+            <Field label="Target energi" required error={err('energi')} htmlFor="i-e">
               <div className="input-suffix">
                 <input id="i-e" inputMode="numeric" className={`input num ${inv('energi')}`} value={v.energi} onChange={set('energi')} disabled={dis} />
                 <span>kkal</span>
               </div>
             </Field>
-            <Field label="Target protein" required error={err('protein')} htmlFor="i-p" hint="Diisi dietisien">
+            <Field label="Target protein" required error={err('protein')} htmlFor="i-p">
               <div className="input-suffix">
                 <input id="i-p" inputMode="numeric" className={`input num ${inv('protein')}`} value={v.protein} onChange={set('protein')} disabled={dis} />
                 <span>g</span>
@@ -385,7 +393,7 @@ function StepForm({ p, step, canEdit, setDirty, data, onOpenOrderForm }) {
 
       {canEdit && (
         <div className="row mt16">
-          <button type="submit" className="btn primary">{step === 'monev' ? 'Simpan evaluasi' : 'Simpan'}</button>
+          <button type="submit" className="btn primary">Simpan</button>
           {isDirty && (
             <button type="button" className="btn ghost" onClick={() => { setV(init); setErrors({}); }}>
               Batalkan perubahan
@@ -410,6 +418,12 @@ function Monev({ p, data, v, set, err, inv, dis }) {
   const shown = open ? intakes : intakes.slice(0, 5);
   return (
     <div className="col gap12">
+      {intakes.length === 0 ? (
+        <div className="note">
+          <b>Asupan 7 hari</b>
+          <div className="xs muted mt4">Belum ada makanan yang diterima. Catatan asupan muncul setelah makanan dikonfirmasi diterima di ruangan.</div>
+        </div>
+      ) : (
       <div className="note">
         <div className="row">
           <b>Asupan 7 hari</b>
@@ -418,9 +432,8 @@ function Monev({ p, data, v, set, err, inv, dis }) {
         </div>
         <div className="xs muted mt4">Dihitung dari {avgs.length} catatan estimasi visual. Catatan penimbangan ditampilkan dalam gram dan tidak dirata-rata.</div>
       </div>
-      {intakes.length === 0 ? (
-        <EmptyState title="Belum ada makanan yang diterima">Catatan asupan muncul setelah makanan dikonfirmasi diterima di ruangan.</EmptyState>
-      ) : (
+      )}
+      {intakes.length > 0 && (
         <div className="table-wrap">
           <table className="tbl compact">
             <thead><tr><th>Tanggal</th><th>Waktu</th><th>Metode</th><th className="r">Asupan</th><th></th></tr></thead>
@@ -468,7 +481,7 @@ function Monev({ p, data, v, set, err, inv, dis }) {
               <li key={i}>
                 <div className="tl-t">{m.evaluasi}</div>
                 {m.tindakLanjut && <div className="small ink2">Tindak lanjut: {m.tindakLanjut}</div>}
-                <div className="tl-m">{fmtDate(m.tanggal)} · {m.petugas}</div>
+                <div className="tl-m">{fmtDate(m.tanggal)}<Sep />{m.petugas}</div>
               </li>
             ))}
           </ul>
@@ -498,13 +511,17 @@ function History({ p, data }) {
         ))}
       </div>
       {list.length === 0 ? (
-        <EmptyState title="Belum ada riwayat">Perubahan diet, status puasa, alergi, dan catatan asuhan akan tercatat di sini beserta waktu dan petugasnya.</EmptyState>
+        kind === 'semua' ? (
+          <EmptyState title="Belum ada riwayat">Perubahan diet, status puasa, alergi, dan catatan asuhan akan tercatat di sini beserta waktu dan petugasnya.</EmptyState>
+        ) : (
+          <EmptyState title={`Belum ada riwayat ${kinds.find(([k]) => k === kind)[1].toLowerCase()}`}>Pilih &quot;Semua&quot; untuk melihat seluruh riwayat pasien.</EmptyState>
+        )
       ) : (
         <ul className="timeline mt16">
           {list.map((a) => (
             <li key={a.id} className={`k-${a.kind}`}>
               <div className="tl-t">{a.text}</div>
-              <div className="tl-m">{fmtTs(a.ts)} · {a.by}{a.role ? ` (${a.role})` : ''}</div>
+              <div className="tl-m">{fmtTs(a.ts)}<Sep />{a.by}{a.role ? ` (${a.role})` : ''}</div>
             </li>
           ))}
         </ul>
@@ -537,9 +554,9 @@ function AllergyModal({ p, onClose }) {
       <fieldset style={{ border: 0, padding: 0, margin: 0 }} className="col gap4">
         <legend className="field-label" style={{ marginBottom: 6 }}>Hasil pengkajian</legend>
         {[
-          ['tidak_ada', 'Tidak ada alergi yang diketahui', 'Pasien/keluarga sudah ditanya dan tidak ada alergi makanan.'],
-          ['ada', 'Ada alergi makanan', 'Pilih alergen di bawah.'],
-          ['belum_dikaji', 'Informasi alergi belum dikaji', 'Pasien belum dapat ditanya; alergi belum diketahui.'],
+          ['tidak_ada', 'Tidak ada alergi yang diketahui', 'Pasien atau keluarga sudah ditanya; tidak ada alergi makanan.'],
+          ['ada', 'Ada alergi makanan', 'Pilih alergen setelah opsi ini dipilih.'],
+          ['belum_dikaji', 'Belum dapat dikaji', 'Pasien atau keluarga belum dapat ditanya.'],
         ].map(([v, l, h]) => (
           <label key={v} className="check">
             <input type="radio" name="al-status" checked={status === v} onChange={() => { setStatus(v); setErr(''); }} />
@@ -570,6 +587,7 @@ function AllergyModal({ p, onClose }) {
 }
 
 function PuasaModal({ p, onClose }) {
+  const active = Boolean(p.puasa && p.puasa.selesai > nowStr());
   const setPuasa = useStore((s) => s.setPuasa);
   const now = nowStr();
   const [mulai, setMulai] = useState(p.puasa?.mulai || now);
@@ -594,12 +612,12 @@ function PuasaModal({ p, onClose }) {
   return (
     <>
       <Modal
-        title={p.puasa ? 'Ubah status puasa' : 'Tetapkan status puasa'}
+        title={active ? 'Ubah status puasa' : 'Atur puasa'}
         sub={`${p.name} · ${p.rm}`}
         onClose={onClose}
         footer={
           <>
-            {p.puasa && <button className="btn danger-soft" style={{ marginRight: 'auto' }} onClick={() => setConfirmEnd(true)}>Akhiri puasa</button>}
+            {active && <button className="btn danger-soft" style={{ marginRight: 'auto' }} onClick={() => setConfirmEnd(true)}>Akhiri puasa</button>}
             <button className="btn" onClick={onClose}>Batal</button>
             <button className="btn primary" onClick={submit}>Simpan</button>
           </>
@@ -618,12 +636,12 @@ function PuasaModal({ p, onClose }) {
             <input id="pu-a" className={`input ${errors.alasan ? 'invalid' : ''}`} value={alasan} onChange={(e) => setAlasan(e.target.value)} placeholder="Mis. persiapan operasi" />
           </Field>
         </div>
-        <p className="xs muted mt12">Waktu makan yang batas terimanya berada dalam rentang puasa tidak dihitung sebagai porsi aktif dan pengirimannya ditahan otomatis.</p>
+        <p className="xs muted mt12">Makanan dengan batas terima di dalam rentang ini tidak akan dikirim ke pasien.</p>
       </Modal>
       {confirmEnd && (
         <ConfirmDialog
           title="Akhiri status puasa?"
-          body="Pesanan yang sebelumnya ditahan karena puasa akan kembali dihitung sebagai porsi aktif."
+          body="Pesanan yang ditahan karena puasa akan kembali disiapkan dan dikirim."
           confirmLabel="Akhiri puasa"
           tone="primary"
           onCancel={() => setConfirmEnd(false)}

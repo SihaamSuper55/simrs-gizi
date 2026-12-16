@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Toaster } from 'sonner';
 import clsx from 'clsx';
 import { useStore } from './store.js';
-import { Sidebar } from './components/Shell.jsx';
+import { Sidebar, AppBar } from './components/Shell.jsx';
 import PatientPanel from './components/PatientPanel.jsx';
 import OrderPanel from './components/OrderPanel.jsx';
 import OrderForm from './components/OrderForm.jsx';
@@ -27,7 +27,7 @@ export default function App({ onSignOut }) {
   const Page = PAGES[page] || Ringkasan;
 
   useEffect(() => {
-    document.title = 'SIMRS · Instalasi Gizi — RS ITS Kelas B (1)';
+    document.title = 'SIMRS Instalasi Gizi — RS ITS';
   }, []);
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -35,6 +35,7 @@ export default function App({ onSignOut }) {
 
   return (
     <div className={clsx('app', collapsed && 'collapsed', panel && 'has-panel', expanded && 'expanded')}>
+      <AppBar onSignOut={onSignOut} />
       <Sidebar onNavigate={() => setExpanded(false)} onSignOut={onSignOut} />
       {expanded && <div className="drawer-scrim" style={{ zIndex: 29 }} onClick={() => setExpanded(false)} />}
       <main className="main" id="main">
@@ -44,7 +45,7 @@ export default function App({ onSignOut }) {
       {panel?.type === 'order' && <OrderPanel key={`o-${panel.id}`} />}
       {orderForm && <OrderForm />}
       <GlobalModals />
-      <Toaster position="bottom-right" toastOptions={{ style: { fontFamily: 'var(--font)', fontSize: 13.5, borderRadius: 10, border: '1px solid var(--border)' } }} richColors closeButton duration={3500} />
+      <Toaster position="bottom-right" toastOptions={{ style: { fontFamily: 'var(--font)', fontSize: 'var(--fs-base)', borderRadius: 4, border: '1px solid var(--border)', boxShadow: 'var(--shadow-pop)' } }} richColors closeButton duration={3500} />
     </div>
   );
 }

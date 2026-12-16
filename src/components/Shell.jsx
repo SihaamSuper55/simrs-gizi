@@ -2,28 +2,24 @@ import { useMemo } from 'react';
 import {
   LayoutDashboard, Users, ClipboardList, ChefHat, Truck, Boxes, BarChart3, Settings, PanelLeftClose, PanelLeftOpen, Menu, LogOut,
 } from 'lucide-react';
-import { useStore, roleById } from '../store.js';
+import { useStore, roleById, CAN } from '../store.js';
 import { ROLES, WARDS, MEALS, HOSPITAL } from '../data/master.js';
-import { Segmented } from './ui.jsx';
-import { patientMap, distState, stockStatus } from '../lib/logic.js';
+import { Segmented, Sep, withSeps } from './ui.jsx';
+import { patientMap, distState, stockFlags } from '../lib/logic.js';
+import { buildTasks } from '../lib/tasks.js';
 import { todayStr, fmtDate } from '../lib/date.js';
+import logoUrl from '../assets/logo-tekdok-192.png';
+const NAMING = { name: 'SIMRS Instalasi Gizi', sub: HOSPITAL.name };
 
-export function BrandMark({ size = 22 }) {
-  // Baki makan bersekat — identitas modul gizi
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
-      <rect x="2.5" y="5" width="19" height="14" rx="3" stroke="#C9A44C" strokeWidth="1.8" />
-      <path d="M12 5v14M12 12h9.5" stroke="#C9A44C" strokeWidth="1.6" />
-      <circle cx="7.2" cy="12" r="2.4" fill="#BE7057" />
-    </svg>
-  );
+export function Logo({ size = 36 }) {
+  return <img className="logo" src={logoUrl} width={size} height={size} alt="Logo Teknologi Kedokteran" />;
 }
 
 const NAV = [
   { id: 'ringkasan', label: 'Ringkasan', icon: LayoutDashboard },
-  { id: 'pasien', label: 'Pasien & Asuhan Gizi', icon: Users },
+  { id: 'pasien', label: 'Pasien', icon: Users },
   { id: 'pesanan', label: 'Pesanan Diet', icon: ClipboardList },
-  { id: 'produksi', label: 'Menu & Produksi', icon: ChefHat },
+  { id: 'produksi', label: 'Menu dan Produksi', icon: ChefHat },
   { id: 'distribusi', label: 'Distribusi', icon: Truck },
   { id: 'stok', label: 'Stok Bahan', icon: Boxes },
   { id: 'laporan', label: 'Laporan', icon: BarChart3 },
@@ -39,34 +35,38 @@ export function Sidebar({ onNavigate, onSignOut }) {
   const toggle = useStore((s) => s.toggleSidebar);
   const me = roleById[role];
 
+  const filters = useStore((s) => s.filters);
+  // Badges follow the selected service date; stock is always current stock.
   const counts = useMemo(() => {
-    const t = todayStr();
+    const t = filters.date;
     const pm = patientMap(data);
     const todays = data.orders.filter((o) => o.date === t);
     return {
       pesanan: todays.filter((o) => o.status === 'menunggu').length,
       distribusi: todays.filter((o) => distState(data, o, pm[o.patientId]) === 'siap').length,
-      stok: data.stock.filter((s) => stockStatus(s, t).tone !== 'green').length,
+      // Only roles that record stock get a count; it matches the stock tasks on Ringkasan.
+      stok: CAN.stock.includes(role) ? data.stock.filter((s) => !stockFlags(s, todayStr()).has('aman')).length : 0,
       produksi: todays.filter((o) => o.status === 'disetujui' && o.kitchenReview).length,
     };
-  }, [data]);
+  }, [data, filters.date, role]);
 
   const nav = (id) => {
     go(id);
     onNavigate?.();
   };
+  const meal = MEALS.find((m) => m.id === filters.meal);
+  // Same number as "Perlu tindak lanjut" on Ringkasan.
+  const todo = useMemo(() => buildTasks(data, filters, role).reduce((n, g) => n + g.items.length, 0), [data, filters, role]);
 
   return (
     <nav className="sidebar" aria-label="Navigasi utama">
       <div className="brand">
         <div className="brand-mark">
-          <BrandMark />
+          <Logo size={36} />
         </div>
         <div className="brand-text" style={{ minWidth: 0 }}>
-          <div className="brand-name">{HOSPITAL.name}</div>
-          <div className="brand-sub">
-            {HOSPITAL.system} · {HOSPITAL.module}
-          </div>
+          <div className="brand-name">{NAMING.name}</div>
+          <div className="brand-sub">{NAMING.sub}</div>
         </div>
       </div>
       <div className="nav">
@@ -75,9 +75,19 @@ export function Sidebar({ onNavigate, onSignOut }) {
           <button key={n.id} className="nav-item" aria-current={page === n.id ? 'page' : undefined} onClick={() => nav(n.id)} title={n.label}>
             <n.icon size={18} aria-hidden />
             <span className="nav-text">{n.label}</span>
-            {counts[n.id] > 0 && <span className="nav-count" aria-label={`${counts[n.id]} perlu tindakan`}>{counts[n.id]}</span>}
+            {counts[n.id] > 0 && <span className="nav-count" aria-label={n.id === 'pesanan' ? `${counts[n.id]} menunggu verifikasi` : n.id === 'stok' ? `${counts[n.id]} bahan perlu perhatian` : `${counts[n.id]} perlu tindakan`} title={n.id === 'pesanan' ? `${counts[n.id]} menunggu verifikasi` : undefined}>{counts[n.id]}</span>}
           </button>
         ))}
+      </div>
+      <div className="side-today" aria-label="Ringkasan layanan aktif">
+        <div className="side-today-label">Layanan aktif</div>
+        <div className="side-today-date">{fmtDate(filters.date, { weekday: true })}</div>
+        <div className="side-today-meal">
+          {meal ? <>Makan {meal.label.toLowerCase()}<Sep />batas terima {meal.batas}</> : 'Semua waktu makan'}
+        </div>
+        <button className={`side-today-todo${todo > 0 ? ' has' : ''}`} onClick={() => nav('ringkasan')}>
+          {todo > 0 ? `${todo} perlu tindak lanjut` : 'Tidak ada tindak lanjut'}
+        </button>
       </div>
       <div className="side-foot">
         <div className="profile">
@@ -88,7 +98,7 @@ export function Sidebar({ onNavigate, onSignOut }) {
             <div className="profile-name truncate" title={me.user}>
               {me.user}
             </div>
-            <div className="profile-role">Pengguna Aktif · {me.label}</div>
+            <div className="profile-role">Pengguna Aktif<Sep />{me.label}</div>
           </div>
         </div>
         <div className="side-role col">
@@ -103,7 +113,7 @@ export function Sidebar({ onNavigate, onSignOut }) {
             ))}
           </select>
         </div>
-        <button className="nav-item" onClick={onSignOut} title="Keluar">
+        <button className="nav-item nav-logout" onClick={onSignOut} title="Keluar">
           <LogOut size={18} aria-hidden />
           <span className="nav-text">Keluar</span>
         </button>
@@ -112,12 +122,44 @@ export function Sidebar({ onNavigate, onSignOut }) {
             <Settings size={18} aria-hidden />
             <span className="nav-text">Pengaturan</span>
           </button>
-          <button className="collapse-btn desktop-only" onClick={toggle} aria-label={collapsed ? 'Lebarkan sidebar' : 'Lipat sidebar'} title={collapsed ? 'Lebarkan sidebar' : 'Lipat sidebar'}>
+          <button className="collapse-btn desktop-only" onClick={toggle} onMouseDown={(e) => e.preventDefault()} aria-label={collapsed ? 'Lebarkan sidebar' : 'Lipat sidebar'} title={collapsed ? 'Lebarkan sidebar' : 'Lipat sidebar'}>
             {collapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </button>
         </div>
       </div>
     </nav>
+  );
+}
+
+// Variant D (Round 1): full-width steel app bar, like the Computrition top bar.
+export function AppBar({ onSignOut }) {
+  const role = useStore((s) => s.role);
+  const setRole = useStore((s) => s.setRole);
+  const me = roleById[role];
+  return (
+    <div className="appbar">
+      <div className="appbar-brand">
+        <span className="appbar-logo"><Logo size={28} /></span>
+        <span className="appbar-name">{NAMING.name}</span>
+        <span className="appbar-name-short" aria-hidden>SIMRS Gizi</span>
+        <span className="appbar-sub">{NAMING.sub}</span>
+      </div>
+      <div className="spacer" />
+      <div className="appbar-user">
+        <span className="avatar" aria-hidden>{me.initials}</span>
+        <span className="appbar-username truncate" title={me.user}>{me.user}</span>
+        <label className="sr-only" htmlFor="role-select-bar">Peran pengguna</label>
+        <select id="role-select-bar" className="appbar-select" value={role} onChange={(e) => setRole(e.target.value)}>
+          {ROLES.map((r) => (
+            <option key={r.id} value={r.id}>{r.label}</option>
+          ))}
+        </select>
+        <button className="appbar-btn" onClick={onSignOut} title="Keluar" aria-label="Keluar">
+          <LogOut size={16} aria-hidden />
+          <span className="appbar-btn-text">Keluar</span>
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -139,7 +181,7 @@ export function GlobalFilters({ showMeal = true, showWard = true, allowAllMeals 
             <option value="semua">Semua bangsal</option>
             {WARDS.map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name} · {w.desc}
+                {w.name} ({w.desc})
               </option>
             ))}
           </select>
@@ -165,7 +207,7 @@ export function Header({ title, context, filters, actions, onMenu }) {
       </button>
       <div style={{ minWidth: 0 }}>
         <h1>{title}</h1>
-        {context && <div className="context">{context}</div>}
+        {context && <div className="context">{withSeps(context)}</div>}
       </div>
       {(filters || actions) && (
         <div className="filters">
@@ -175,6 +217,13 @@ export function Header({ title, context, filters, actions, onMenu }) {
       )}
     </header>
   );
+}
+
+/** Subtitle for pages with the global filters: only what the filters do not already show. */
+export function useDateDeadlineContext() {
+  const f = useStore((s) => s.filters);
+  const meal = MEALS.find((m) => m.id === f.meal);
+  return `${fmtDate(f.date, { weekday: true, long: true })}${f.date === todayStr() ? ' (hari ini)' : ''}${meal ? ` · Batas terima makan ${meal.label.toLowerCase()} ${meal.batas}` : ''}`;
 }
 
 export function useFilterContext() {

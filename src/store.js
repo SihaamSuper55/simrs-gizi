@@ -19,12 +19,12 @@ export const CAN = {
 export const CAN_REASON = {
   verify: 'Verifikasi hanya oleh Dietisien atau Kepala Instalasi Gizi.',
   order: 'Pesanan dikelola Dietisien atau Kepala Instalasi Gizi.',
-  asuhan: 'Asuhan gizi dicatat oleh Dietisien.',
-  produce: 'Status produksi diubah oleh Petugas Dapur.',
-  distribute: 'Pengiriman dikelola Petugas Distribusi.',
-  intake: 'Asupan dicatat oleh Dietisien atau Petugas Distribusi.',
-  stock: 'Mutasi stok dicatat oleh Petugas Dapur.',
-  clinical: 'Data klinis diubah oleh Dietisien.',
+  asuhan: 'Asuhan gizi dicatat oleh Dietisien atau Kepala Instalasi Gizi.',
+  produce: 'Produksi dikelola Petugas Dapur atau Kepala Instalasi Gizi.',
+  distribute: 'Pengiriman dikelola Petugas Distribusi atau Kepala Instalasi Gizi.',
+  intake: 'Asupan dicatat oleh Dietisien, Petugas Distribusi, atau Kepala Instalasi Gizi.',
+  stock: 'Mutasi stok dicatat oleh Petugas Dapur atau Kepala Instalasi Gizi.',
+  clinical: 'Data klinis diubah oleh Dietisien atau Kepala Instalasi Gizi.',
 };
 
 function defaultMeal() {
@@ -223,7 +223,7 @@ export const useStore = create((set, get) => {
                   o.changeReason = form.changeReason;
                   approved.replacedById = o.id;
                   const what = [];
-                  if (approved.dietId !== form.dietId) what.push(`${dietById[approved.dietId].short} → ${dietById[form.dietId].short}`);
+                  if (approved.dietId !== form.dietId) what.push(`${dietById[approved.dietId].name} → ${dietById[form.dietId].name}`);
                   if (approved.formId !== form.formId) what.push(`${formById[approved.formId].name} → ${formById[form.formId].name}`);
                   hist(approved, `Perubahan diajukan sebagai ${o.id}${approved.production !== 'belum' ? '; produksi sudah dimulai' : ''}`);
                   o.history.push({ ts: nowStr(), by: me().user, text: `Perubahan pesanan (v${o.version})${what.length ? `: ${what.join(', ')}` : ''}. Alasan: ${form.changeReason}` });
@@ -261,7 +261,7 @@ export const useStore = create((set, get) => {
                 o.kitchenReview = true;
                 hist(o, 'Perlu ditinjau ulang dapur: produksi versi sebelumnya sudah dimulai');
               }
-              if (old.dist === 'dalam_pengiriman') hist(o, 'Versi lama sedang dalam pengiriman — tarik kembali di ruangan');
+              if (old.dist === 'dalam_pengiriman') hist(o, 'Versi lama sedang dalam pengiriman; tarik kembali di ruangan');
             }
             const changed = p.dietId !== o.dietId || p.formId !== o.formId;
             if (o.date >= todayStr() && changed) {
@@ -375,6 +375,16 @@ export const useStore = create((set, get) => {
             hist(o, `Pengiriman ditahan: ${reason}`);
             log(d, `Pengiriman ${o.id} ditahan: ${reason}`, { patientId: o.patientId, orderId: o.id, kind: 'distribusi' });
           }),
+        // A tray still on its way when its order was replaced or cancelled: the courier confirms it was taken back.
+        confirmRecall: (id) =>
+          mutate((d) => {
+            const o = findO(d, id);
+            if (o.dist !== 'dalam_pengiriman' || o.status === 'disetujui') return;
+            o.dist = 'ditarik';
+            o.recalledAt = nowStr();
+            hist(o, 'Baki versi lama ditarik kembali dari ruangan');
+            log(d, `Baki ${o.id} ditarik kembali`, { patientId: o.patientId, orderId: o.id, kind: 'distribusi' });
+          }),
         releaseHold: (id) =>
           mutate((d) => {
             const o = findO(d, id);
@@ -410,7 +420,7 @@ export const useStore = create((set, get) => {
             }
             d.idSeq += 1;
             d.stockLog.push({ id: `LOG-M${d.idSeq}`, ts: nowStr(), itemId, type, qty: q, note, by: me().user, batch: batch || item.batch });
-            log(d, `Stok ${item.name} ${type === 'masuk' ? 'masuk' : 'keluar'} ${q} ${item.unit}`, { kind: 'stok' });
+            log(d, `Stok ${item.name} ${type === 'masuk' ? 'masuk' : 'keluar'} ${q.toLocaleString('id-ID')} ${item.unit}`, { kind: 'stok' });
           }),
       };
     });

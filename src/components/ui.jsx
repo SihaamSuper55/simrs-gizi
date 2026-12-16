@@ -5,7 +5,7 @@ import {
   ShieldCheck, ShieldQuestion, ShieldAlert, MoonStar, X, Inbox,
 } from 'lucide-react';
 import { ORDER_STATUS, PROD_STATUS, DIST_STATUS, allergenById } from '../lib/logic.js';
-import { fmtTime, fmtShort } from '../lib/date.js';
+import { fmtTime, fmtShort, nowStr } from '../lib/date.js';
 
 const TONE_ICON = { green: CheckCircle2, amber: Clock, red: AlertTriangle, gray: Circle };
 
@@ -59,13 +59,14 @@ export function AllergyFlag({ allergy, conflict, size, compact }) {
   return (
     <span className={clsx('flag allergy', conflict && 'solid', size === 'lg' && 'lg')} title={conflict ? 'Alergen terdapat pada menu' : undefined}>
       <ShieldAlert size={14} aria-hidden />
-      Alergi: {allergy.items.map((a) => allergenById[a]?.name || a).join(', ')}
+      {conflict ? 'Konflik alergi' : 'Alergi'}: {allergy.items.map((a) => allergenById[a]?.name || a).join(', ')}
     </span>
   );
 }
 
 export function PuasaFlag({ puasa, size }) {
-  if (!puasa) return null;
+  // A fast that has already ended is no longer shown.
+  if (!puasa || puasa.selesai <= nowStr()) return null;
   const sameDay = puasa.mulai.slice(0, 10) === puasa.selesai.slice(0, 10);
   return (
     <span className={clsx('flag fasting', size === 'lg' && 'lg')} title={puasa.alasan}>
@@ -111,8 +112,21 @@ export function Segmented({ value, onChange, options, label }) {
 }
 
 export function Tabs({ value, onChange, tabs, label }) {
+  // Fade the right edge while more tabs are hidden off-screen.
+  const ref = useRef(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', check); ro.disconnect(); };
+  }, [tabs.length]);
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
+    <div ref={ref} className={clsx('tabs', more && 'more-right')} role="tablist" aria-label={label}>
       {tabs.map((t) => (
         <button key={t.value} role="tab" type="button" aria-selected={value === t.value} onClick={() => onChange(t.value)}>
           {t.label}
@@ -152,7 +166,7 @@ export function Modal({ title, sub, onClose, children, footer, size, icon }) {
           {icon}
           <div className="col" style={{ flex: 1 }}>
             <h2 id="modal-title">{title}</h2>
-            {sub && <p className="small muted">{sub}</p>}
+            {sub && <p className="small muted">{withSeps(sub)}</p>}
           </div>
           <button className="btn ghost sm icon" onClick={onClose} aria-label="Tutup">
             <X size={16} />
@@ -263,9 +277,41 @@ export function Kv({ items }) {
       {items.filter(Boolean).map(([k, v]) => (
         <div key={k} style={{ display: 'contents' }}>
           <dt>{k}</dt>
-          <dd>{v}</dd>
+          <dd>{withSeps(v)}</dd>
         </div>
       ))}
     </dl>
   );
+}
+
+// Thin vertical separator between inline items (replaces the "·" middle dot).
+// Screen readers hear a comma pause instead of a symbol.
+export function Sep() {
+  return <span className="sep"><span className="sr-only">, </span></span>;
+}
+
+// Render a plain string, turning every " · " into <Sep />. Non-strings pass through.
+export function withSeps(value) {
+  if (typeof value !== 'string' || !value.includes(' · ')) return value;
+  return value.split(' · ').map((part, i) => (
+    <span key={i} style={{ display: 'contents' }}>{i > 0 && <Sep />}{part}</span>
+  ));
+}
+
+/** "/" focuses this page's search box, unless the user is typing or a dialog is open. */
+export function useSlashFocus() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const h = (e) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = document.activeElement;
+      if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"]') || !ref.current) return;
+      e.preventDefault();
+      ref.current.focus();
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  return ref;
 }

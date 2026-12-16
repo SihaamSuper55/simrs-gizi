@@ -1,19 +1,19 @@
-import { useMemo, useState, useRef, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { Search, ArrowUpDown, ArrowUp, ArrowDown, UserX } from 'lucide-react';
 import { useStore } from '../store.js';
 import { Header } from '../components/Shell.jsx';
-import { AllergyFlag, PuasaFlag, Pill, EmptyState } from '../components/ui.jsx';
+import { AllergyFlag, PuasaFlag, Pill, EmptyState, Sep, useSlashFocus } from '../components/ui.jsx';
 import { WARDS } from '../data/master.js';
 import { dietById, formById, followUpStatus, wardById, isPuasaNow } from '../lib/logic.js';
 import { age, relTime, todayStr, nowStr } from '../lib/date.js';
 
 const FOLLOW = [
-  { id: 'semua', label: 'Semua status' },
+  { id: 'semua', label: 'Semua tindak lanjut' },
   { id: 'skrining', label: 'Perlu skrining' },
   { id: 'asesmen', label: 'Perlu asesmen' },
   { id: 'intervensi', label: 'Perlu intervensi' },
   { id: 'monitoring', label: 'Monitoring' },
-  { id: 'ulang', label: 'Skrining ulang berkala' },
+  { id: 'ulang', label: 'Skrining ulang' },
 ];
 
 export default function Pasien({ onMenu }) {
@@ -23,26 +23,17 @@ export default function Pasien({ onMenu }) {
   const gWard = useStore((s) => s.filters.wardId);
   const [q, setQ] = useState('');
   const [ward, setWard] = useState(gWard);
+  // Follow the global ward filter when it changes on another page.
+  useEffect(() => setWard(gWard), [gWard]);
   const [follow, setFollow] = useState('semua');
   const [alergi, setAlergi] = useState('semua');
   const [sort, setSort] = useState({ key: 'bed', dir: 1 });
-  const searchRef = useRef(null);
-
-  useEffect(() => {
-    const h = (e) => {
-      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, []);
+  const searchRef = useSlashFocus();
 
   const rows = useMemo(() => {
     const qq = q.trim().toLowerCase().replace(/[-\s]/g, '');
     const now = nowStr();
-    let list = data.patients.map((p) => ({ p, f: followUpStatus(p), puasa: isPuasaNow(p, now) || (p.puasa && p.puasa.selesai.slice(0, 10) >= todayStr()) }));
+    let list = data.patients.map((p) => ({ p, f: followUpStatus(p), puasa: isPuasaNow(p, now) || Boolean(p.puasa && p.puasa.selesai > now) }));
     list = list.filter(({ p, f }) => {
       if (ward !== 'semua' && p.wardId !== ward) return false;
       if (follow !== 'semua' && f.id !== follow) return false;
@@ -50,6 +41,10 @@ export default function Pasien({ onMenu }) {
       if (qq && !p.name.toLowerCase().replace(/\s/g, '').includes(qq) && !p.rm.replace(/-/g, '').includes(qq)) return false;
       return true;
     });
+    const FOLLOW_RANK = { skrining: 0, asesmen: 1, intervensi: 2, monitoring: 3, ulang: 4 };
+    const byBed = (a, b) => a.p.bed.localeCompare(b.p.bed, 'id', { numeric: true });
+    if (sort.key === 'name') return list.sort((a, b) => a.p.name.localeCompare(b.p.name, 'id', { sensitivity: 'base' }) * sort.dir || byBed(a, b));
+    if (sort.key === 'follow') return list.sort((a, b) => (FOLLOW_RANK[a.f.id] - FOLLOW_RANK[b.f.id]) * sort.dir || byBed(a, b));
     const key = {
       name: (r) => r.p.name,
       rm: (r) => r.p.rm,
@@ -63,16 +58,16 @@ export default function Pasien({ onMenu }) {
 
   const SortTh = ({ k, children, className }) => (
     <th className={className} aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
-      <button className="sort" onClick={() => setSort({ key: k, dir: sort.key === k ? -sort.dir : 1 })}>
+      <button className="sort" onClick={() => setSort({ key: k, dir: sort.key === k ? -sort.dir : k === 'updated' ? -1 : 1 })}>
         {children}
-        {sort.key === k ? sort.dir === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} /> : <ArrowUpDown size={12} className="muted" />}
+        {sort.key === k ? sort.dir === 1 ? <ArrowUp size={12} /> : <ArrowDown size={12} /> : <ArrowUpDown size={12} className="muted sort-idle" />}
       </button>
     </th>
   );
 
   return (
     <>
-      <Header title="Pasien & Asuhan Gizi" context={`${data.patients.length} pasien rawat inap · ${rows.length} ditampilkan`} onMenu={onMenu} />
+      <Header title="Pasien" context={rows.length === data.patients.length ? `${data.patients.length} pasien rawat inap` : `${rows.length} dari ${data.patients.length} pasien rawat inap`} onMenu={onMenu} />
       <div className="content">
         <div className="toolbar">
           <div className="search">
@@ -83,7 +78,7 @@ export default function Pasien({ onMenu }) {
           <label className="sr-only" htmlFor="p-ward">Bangsal</label>
           <select id="p-ward" className="select compact" value={ward} onChange={(e) => setWard(e.target.value)}>
             <option value="semua">Semua bangsal</option>
-            {WARDS.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.desc}</option>)}
+            {WARDS.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.desc})</option>)}
           </select>
           <label className="sr-only" htmlFor="p-follow">Status tindak lanjut</label>
           <select id="p-follow" className="select compact" value={follow} onChange={(e) => setFollow(e.target.value)}>
@@ -106,12 +101,12 @@ export default function Pasien({ onMenu }) {
               <tr>
                 <SortTh k="name">Pasien</SortTh>
                 <SortTh k="rm">No. RM</SortTh>
-                <SortTh k="bed">Bangsal / TT</SortTh>
+                <SortTh k="bed">{ward === 'semua' ? 'Bangsal / TT' : 'TT'}</SortTh>
                 <SortTh k="diet">Diet aktif</SortTh>
                 <th>Bentuk</th>
                 <SortTh k="follow">Tindak lanjut</SortTh>
                 <th>Alergi</th>
-                <SortTh k="updated" className="r">Pembaruan</SortTh>
+                <SortTh k="updated" className="r">Diperbarui</SortTh>
               </tr>
             </thead>
             <tbody>
@@ -127,13 +122,13 @@ export default function Pasien({ onMenu }) {
                   <td style={{ maxWidth: 260 }}>
                     <div className="cell-name truncate" title={p.name}>{p.name}</div>
                     <div className="cell-sub row gap4">
-                      <span>{p.sex === 'L' ? 'Laki-laki' : 'Perempuan'} · {age(p.birth, todayStr())}</span>
-                      {p.admitDate === todayStr() && <span className="pill tone-primary" style={{ height: 18, fontSize: 11 }}>Baru</span>}
+                      <span>{p.sex === 'L' ? 'Laki-laki' : 'Perempuan'}<Sep />{age(p.birth, todayStr())}</span>
+                      {p.admitDate === todayStr() && <span className="pill tone-primary" style={{ height: 18, fontSize: 'var(--fs-xs)' }}>Baru</span>}
                     </div>
                   </td>
-                  <td className="num nowrap">{p.rm}</td>
+                  <td className="nowrap">{p.rm}</td>
                   <td className="nowrap">
-                    {wardById[p.wardId].name} <span className="muted">· {p.bed}</span>
+                    {ward === 'semua' ? <>{wardById[p.wardId].name}<span className="muted"><Sep />{p.bed}</span></> : p.bed}
                   </td>
                   <td>
                     <div className="row gap4 wrap">
@@ -142,8 +137,8 @@ export default function Pasien({ onMenu }) {
                     </div>
                   </td>
                   <td>{formById[p.formId].name}</td>
-                  <td><Pill tone={f.tone}>{f.label}</Pill></td>
-                  <td><AllergyFlag allergy={p.allergy} compact /></td>
+                  <td className="cell-follow"><Pill tone={f.tone}>{f.id === 'ulang' ? 'Skrining ulang' : f.label}</Pill></td>
+                  <td>{p.allergy.status === 'tidak_ada' ? <span className="muted">Tidak ada</span> : <AllergyFlag allergy={p.allergy} compact />}</td>
                   <td className="r xs muted nowrap">{relTime(p.updatedAt)}</td>
                 </tr>
               ))}

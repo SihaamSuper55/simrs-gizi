@@ -28,12 +28,12 @@ export default function Tray({ components, highlight = [] }) {
     <svg className="tray-svg" viewBox="0 0 620 290" role="img" aria-label={`Ilustrasi baki: ${CELLS.map((c) => `${c.label} ${components[c.key] ? DISHES[components[c.key]].name : 'tidak ada'}`).join(', ')}`}>
       <defs>
         <pattern id="empty-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="8" height="8" fill="#f7f6f1" />
-          <line x1="0" y1="0" x2="0" y2="8" stroke="#e4e2da" strokeWidth="3" />
+          <rect width="8" height="8" fill="#f6f8fa" />
+          <line x1="0" y1="0" x2="0" y2="8" stroke="#dfe4e9" strokeWidth="3" />
         </pattern>
       </defs>
-      <rect x="4" y="4" width="612" height="282" rx="22" fill="#fff" stroke="#cfd6cd" strokeWidth="2" />
-      <rect x="9" y="9" width="602" height="272" rx="18" fill="none" stroke="#eef0ea" strokeWidth="2" />
+      <rect x="4" y="4" width="612" height="282" rx="22" fill="#fff" stroke="#c8d1da" strokeWidth="2" />
+      <rect x="9" y="9" width="602" height="272" rx="18" fill="none" stroke="#e9edf1" strokeWidth="2" />
       {CELLS.map((c) => {
         const dish = components[c.key];
         const hl = highlight.includes(c.key);
@@ -44,9 +44,9 @@ export default function Tray({ components, highlight = [] }) {
           <g key={c.key}>
             <rect x={c.x} y={c.y} width={c.w} height={c.h} rx="14" fill={dish ? c.fill : 'url(#empty-hatch)'} stroke={hl ? '#b0392a' : 'rgba(0,0,0,0.05)'} strokeWidth={hl ? 2.5 : 1} />
             {dish && <rect x={c.x + 6} y={c.y + 6} width={c.w - 12} height="10" rx="5" fill="#fff" opacity="0.45" />}
-            <text x={c.x + 14} y={c.y + 30} fontSize="11.5" fontWeight="600" fill={dish ? c.ink : '#9aa39f'} opacity="0.85">{c.label}</text>
+            <text x={c.x + 14} y={c.y + 30} fontSize="11.5" fontWeight="600" fill={dish ? c.ink : '#98a3ae'} opacity="0.85">{c.label}</text>
             {ls.map((l, i) => (
-              <text key={i} x={c.x + c.w / 2} y={cy + i * 18} textAnchor="middle" fontSize={c.key === 'pokok' ? 16 : 14} fontWeight="600" fill={dish ? '#25322E' : '#9aa39f'}>
+              <text key={i} x={c.x + c.w / 2} y={cy + i * 18} textAnchor="middle" fontSize={c.key === 'pokok' ? 16 : 14} fontWeight="600" fill={dish ? '#262A2E' : '#98a3ae'}>
                 {l}
               </text>
             ))}

@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { X, Search, AlertTriangle, Repeat2, MoonStar } from 'lucide-react';
+import { X, Search, AlertTriangle, Repeat2, MoonStar, Info, Clock } from 'lucide-react';
 import { useStore, CAN } from '../store.js';
-import { Field, AllergyFlag, PuasaFlag, useDirtyGuard } from './ui.jsx';
+import { Field, AllergyFlag, PuasaFlag, useDirtyGuard, Sep } from './ui.jsx';
 import { DIETS, FORMS, MEALS } from '../data/master.js';
 import { wardById, dietById, formById, isPuasaFor, conflictSlots, allergenById } from '../lib/logic.js';
-import { todayStr, fmtDate } from '../lib/date.js';
+import { todayStr, fmtDate, nowStr } from '../lib/date.js';
+
+// Specific default allergy note so the kitchen sees what to avoid.
+const allergyDefault = (pt) => (pt?.allergy.status === 'ada' ? `Hindari ${pt.allergy.items.map((a) => (allergenById[a]?.name || a).toLowerCase()).join(', ')}.` : '');
 import { DISHES } from '../data/master.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 
@@ -29,7 +32,7 @@ export default function OrderForm() {
       meals: source ? [source.meal] : opts.meals || [filters.meal === 'semua' ? 'siang' : filters.meal],
       dietId: source?.dietId || initPatient?.dietId || '',
       formId: source?.formId || initPatient?.formId || '',
-      allergyNote: source?.allergyNote ?? (initPatient?.allergy.status === 'ada' ? 'Hindari sesuai daftar alergi pasien.' : ''),
+      allergyNote: source?.allergyNote ?? allergyDefault(initPatient),
       serviceNote: source?.serviceNote || '',
       changeReason: editing?.changeReason || '',
     }),
@@ -61,10 +64,12 @@ export default function OrderForm() {
   const received = perMeal.filter((m) => m.approved && m.approved.dist === 'diterima');
   const conflicts = p && v.formId ? v.meals.flatMap((meal) => conflictSlots(data, { date: v.date, meal, formId: v.formId, substitution: null }, p).map((c) => ({ ...c, meal }))) : [];
 
+  const nowTime = nowStr().slice(11);
+  const lateMeals = v.date === todayStr() ? MEALS.filter((m) => v.meals.includes(m.id) && nowTime > m.batas) : [];
   const set = (k, val) => setV((prev) => ({ ...prev, [k]: val }));
   const selectPatient = (id) => {
     const np = data.patients.find((x) => x.id === id);
-    setV((prev) => ({ ...prev, patientId: id, dietId: np?.dietId || prev.dietId, formId: np?.formId || prev.formId, allergyNote: np?.allergy.status === 'ada' ? 'Hindari sesuai daftar alergi pasien.' : '' }));
+    setV((prev) => ({ ...prev, patientId: id, dietId: np?.dietId || prev.dietId, formId: np?.formId || prev.formId, allergyNote: allergyDefault(np) }));
   };
   const toggleMeal = (m) => !editing && !opts.fromOrderId && set('meals', v.meals.includes(m) ? v.meals.filter((x) => x !== m) : MEALS.map((x) => x.id).filter((x) => x === m || v.meals.includes(x)));
 
@@ -102,7 +107,7 @@ export default function OrderForm() {
         if (!approved.ok) return;
       }
     }
-    const msg = action === 'draf' ? 'Draf pesanan disimpan' : action === 'setujui' ? `${ids.length} pesanan disetujui; kebutuhan produksi diperbarui` : `${ids.length} pesanan diajukan untuk verifikasi`;
+    const msg = action === 'draf' ? 'Draf pesanan disimpan' : action === 'setujui' ? `${ids.length} pesanan disetujui` : `${ids.length} pesanan diajukan untuk verifikasi`;
     toast.success(msg);
     close();
     if (ids[0]) openOrder(ids[0]);
@@ -116,7 +121,7 @@ export default function OrderForm() {
       <aside className="drawer form" role="dialog" aria-modal="true" aria-labelledby="of-title">
         <div className="drawer-h">
           <div className="col" style={{ flex: 1 }}>
-            <h2 id="of-title" style={{ fontSize: 17 }}>{title}</h2>
+            <h2 id="of-title" style={{ fontSize: 'var(--fs-lg)' }}>{title}</h2>
             <span className="small muted">Kolom bertanda * wajib diisi</span>
           </div>
           <button className="btn ghost icon" onClick={() => guard(close)} aria-label="Tutup formulir">
@@ -128,7 +133,7 @@ export default function OrderForm() {
           <Field label="Pasien" required error={errors.patientId} htmlFor="of-p">
             {source || opts.patientId ? (
               <div className="note">
-                <b>{p?.name}</b> <span className="muted">· {p?.rm} · {p && wardById[p.wardId].name} {p?.bed}</span>
+                <b>{p?.name}</b><span className="muted"><Sep />{p?.rm}<Sep />{p && wardById[p.wardId].name} {p?.bed}</span>
               </div>
             ) : (
               <div className="col gap4">
@@ -136,10 +141,11 @@ export default function OrderForm() {
                   <Search size={15} aria-hidden />
                   <input className="input" placeholder="Cari nama atau No. RM" value={pq} onChange={(e) => setPq(e.target.value)} aria-label="Cari pasien" />
                 </div>
-                <select id="of-p" className={`select ${errors.patientId ? 'invalid' : ''}`} size={5} style={{ height: 'auto' }} value={v.patientId} onChange={(e) => selectPatient(e.target.value)}>
+                {patientsList.length === 0 && <div className="note muted">Tidak ada pasien yang cocok.</div>}
+                <select hidden={patientsList.length === 0} id="of-p" className={`select ${errors.patientId ? 'invalid' : ''}`} size={5} style={{ height: 'auto' }} value={v.patientId} onChange={(e) => selectPatient(e.target.value)}>
                   {patientsList.map((x) => (
                     <option key={x.id} value={x.id}>
-                      {x.name} — {x.rm} — {wardById[x.wardId].name} {x.bed}
+                      {x.name} | {x.rm} | {wardById[x.wardId].name} {x.bed}
                     </option>
                   ))}
                 </select>
@@ -158,7 +164,7 @@ export default function OrderForm() {
             <Field label="Tanggal pelayanan" required error={errors.date} htmlFor="of-d">
               <input id="of-d" type="date" className={`input ${errors.date ? 'invalid' : ''}`} value={v.date} min={todayStr()} disabled={!!source} onChange={(e) => set('date', e.target.value)} />
             </Field>
-            <Field label="Waktu makan (jadwal berlaku)" required error={errors.meals}>
+            <Field label="Waktu makan (bisa lebih dari satu)" required error={errors.meals}>
               <div className="chips" role="group" aria-label="Waktu makan">
                 {MEALS.map((m) => (
                   <button key={m.id} type="button" className="chip-toggle" aria-pressed={v.meals.includes(m.id)} disabled={!!source && !v.meals.includes(m.id)} onClick={() => toggleMeal(m.id)}>
@@ -169,15 +175,35 @@ export default function OrderForm() {
             </Field>
           </div>
           <div className="xs muted" style={{ marginTop: -8 }}>
-            Berlaku: {fmtDate(v.date, { weekday: true })} · {v.meals.length ? v.meals.map((m) => MEALS.find((x) => x.id === m).label.toLowerCase()).join(', ') : '—'}
+            Berlaku: {fmtDate(v.date, { weekday: true })}<Sep />{v.meals.length ? v.meals.map((m) => MEALS.find((x) => x.id === m).label).join(', ') : '—'}
           </div>
 
+          {!editing && perMeal.some((m) => m.open) && (
+            <div className="callout primary">
+              <Info size={16} />
+              <div>
+                <div className="callout-t">Sudah ada pesanan untuk waktu makan ini</div>
+                {perMeal.filter((m) => m.open).map((m) => (
+                  <div key={m.meal}>{MEALS.find((x) => x.id === m.meal).label}: {m.open.id} ({m.open.status === 'draf' ? 'Draf' : m.open.status === 'revisi' ? 'Perlu revisi' : 'Menunggu verifikasi'})</div>
+                ))}
+                <div className="small mt4">Menyimpan akan memperbarui pesanan tersebut, bukan membuat yang baru.</div>
+              </div>
+            </div>
+          )}
+          {lateMeals.length > 0 && (
+            <div className="callout amber">
+              <Clock size={16} />
+              <div>
+                Batas terima {lateMeals.map((m) => `makan ${m.label.toLowerCase()} (${m.batas})`).join(', ')} sudah lewat. Konfirmasi dengan dapur sebelum mengajukan.
+              </div>
+            </div>
+          )}
           {perMeal.some((m) => m.puasa) && (
             <div className="callout amber">
               <MoonStar size={16} />
               <div>
                 <div className="callout-t">Pasien puasa pada waktu makan terpilih</div>
-                Pesanan {perMeal.filter((m) => m.puasa).map((m) => MEALS.find((x) => x.id === m.meal).label.toLowerCase()).join(', ')} dapat disimpan, tetapi tidak dihitung sebagai porsi aktif dan pengirimannya ditahan sampai puasa selesai.
+                Pesanan {perMeal.filter((m) => m.puasa).map((m) => MEALS.find((x) => x.id === m.meal).label.toLowerCase()).join(', ')} dapat disimpan, tetapi tidak disiapkan dan tidak dikirim selama puasa.
               </div>
             </div>
           )}
@@ -203,7 +229,7 @@ export default function OrderForm() {
             </div>
           </Field>
 
-          <Field label="Catatan alergi / pembatasan" required={p?.allergy.status === 'ada'} error={errors.allergyNote} htmlFor="of-al" hint={p?.allergy.status === 'belum_dikaji' ? 'Alergi pasien belum dikaji — konfirmasi sebelum makanan disajikan.' : undefined}>
+          <Field label="Catatan alergi / pembatasan" required={p?.allergy.status === 'ada'} error={errors.allergyNote} htmlFor="of-al" hint="Tulis alergen atau pantangan yang perlu dihindari dapur.">
             <input id="of-al" className={`input ${errors.allergyNote ? 'invalid' : ''}`} value={v.allergyNote} onChange={(e) => set('allergyNote', e.target.value)} placeholder="Mis. hindari telur dan olahannya" />
           </Field>
           {conflicts.length > 0 && (
@@ -231,8 +257,8 @@ export default function OrderForm() {
                 <Repeat2 size={16} />
                 <div>
                   <div className="callout-t">Perubahan atas pesanan yang sudah disetujui</div>
-                  Versi baru dibuat dan menunggu verifikasi. Versi lama tetap berlaku dan dihitung satu porsi sampai perubahan disetujui, sehingga tidak ada porsi ganda.
-                  {prodStarted.length > 0 && <div className="mt4"><b>Produksi sudah dimulai</b> — setelah disetujui, pesanan ditandai untuk ditinjau ulang dapur dan label lama tidak berlaku.</div>}
+                  Versi baru akan menunggu verifikasi. Sampai disetujui, versi lama tetap berlaku (tidak ada porsi ganda).
+                  {prodStarted.length > 0 && <div className="mt4"><b>Produksi sudah dimulai.</b> Setelah disetujui, dapur diminta meninjau ulang dan label lama tidak berlaku.</div>}
                 </div>
               </div>
               <Field label="Alasan perubahan" required error={errors.changeReason} htmlFor="of-cr">
@@ -240,7 +266,7 @@ export default function OrderForm() {
               </Field>
               {perMeal.filter((m) => m.approved).map((m) => (
                 <div key={m.meal} className="small ink2">
-                  {MEALS.find((x) => x.id === m.meal).label} berlaku: {m.approved.id} · {dietById[m.approved.dietId].short}, {formById[m.approved.formId].name}
+                  {MEALS.find((x) => x.id === m.meal).label} berlaku: {m.approved.id}<Sep />{dietById[m.approved.dietId].name}, {formById[m.approved.formId].name}
                 </div>
               ))}
             </>
@@ -257,12 +283,12 @@ export default function OrderForm() {
           <button type="submit" hidden />
         </form>
         <div className="drawer-f">
-          <button className="btn" onClick={() => submit('draf')} disabled={needReason && !editing}>Simpan Draf</button>
+          <button className="btn" onClick={() => submit('draf')} disabled={needReason && !editing}>Simpan draf</button>
           <span className="spacer" />
-          <button className="btn" onClick={() => submit('ajukan')}>Ajukan Verifikasi</button>
+          <button className="btn" onClick={() => submit('ajukan')}>Ajukan verifikasi</button>
           {canVerify && (
             <button className="btn primary" onClick={() => submit('setujui')}>
-              Setujui Pesanan
+              Setujui pesanan
             </button>
           )}
         </div>

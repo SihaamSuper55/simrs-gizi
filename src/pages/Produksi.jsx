@@ -1,16 +1,16 @@
 import { useMemo, useState, Fragment } from 'react';
 import { toast } from 'sonner';
-import { ChevronRight, ChevronDown, ChefHat, PackageCheck, Play, Repeat2, Info, CalendarDays } from 'lucide-react';
+import { ChevronRight, ChevronDown, ChefHat, PackageCheck, Play, Repeat2, Info, CalendarDays, ShieldAlert } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
-import { Header, GlobalFilters, useFilterContext } from '../components/Shell.jsx';
-import { Tabs, Segmented, ProdStatus, Pill, EmptyState } from '../components/ui.jsx';
+import { Header, GlobalFilters, useDateDeadlineContext } from '../components/Shell.jsx';
+import { Tabs, Segmented, ProdStatus, Pill, EmptyState, Sep } from '../components/ui.jsx';
 import Tray from '../components/Tray.jsx';
 import { DISHES, MEALS, DIETS, FORMS, POKOK_BY_FORM, MENU_CYCLE } from '../data/master.js';
 import {
-  patientMap, filterOrders, isActivePortion, isPuasaFor, dietById, formById, wardById, mealById, componentsForOrder, menuFor, ingredientNeeds, stockMetaById,
-  cycleIndex, estNutrition, allergensOf, allergenById, TRAY_SLOTS,
+  patientMap, filterOrders, isActivePortion, isPuasaFor, dietById, formById, wardById, mealById, componentsForOrder, menuFor, ingredientNeeds, stockMetaById, usableQty,
+  cycleIndex, estNutrition, allergensOf, allergenById, TRAY_SLOTS, conflictSlots,
 } from '../lib/logic.js';
-import { addDays, fmtDate, fmtDay } from '../lib/date.js';
+import { addDays, fmtDate, fmtDay, todayStr, nowStr } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 
 const fmtQty = (q, unit) => {
@@ -20,10 +20,14 @@ const fmtQty = (q, unit) => {
 
 export default function Produksi({ onMenu }) {
   const [tab, setTab] = useState('rekap');
-  const ctx = useFilterContext();
+  const ctx = useDateDeadlineContext();
+  const filters = useStore((s) => s.filters);
+  const isMenu = tab === 'menu';
+  // The menu is the same for every ward, and the tray has its own meal control.
+  const menuCtx = `${fmtDate(filters.date, { weekday: true, long: true })}${filters.date === todayStr() ? ' (hari ini)' : ''}`;
   return (
     <>
-      <Header title="Menu & Produksi" context={ctx} filters={<GlobalFilters allowAllMeals />} onMenu={onMenu} />
+      <Header title="Menu dan Produksi" context={isMenu ? menuCtx : ctx} filters={isMenu ? <GlobalFilters showMeal={false} showWard={false} /> : <GlobalFilters allowAllMeals />} onMenu={onMenu} />
       <div className="content">
         <Tabs value={tab} onChange={setTab} tabs={[{ value: 'rekap', label: 'Rekap produksi' }, { value: 'menu', label: 'Perencanaan menu' }]} label="Menu dan produksi" />
         <div className="mt16">{tab === 'rekap' ? <Rekap /> : <MenuPlan />}</div>
@@ -39,7 +43,11 @@ function Rekap() {
   const setProduction = useStore((s) => s.setProduction);
   const openOrder = useStore((s) => s.openOrder);
   const ack = useStore((s) => s.acknowledgeKitchen);
-  const [groupBy, setGroupBy] = useState('diet');
+  const [groupByRaw, setGroupBy] = useState('diet');
+  const go = useStore((s) => s.go);
+  const allMeals = filters.meal === 'semua';
+  // 'Waktu makan' grouping only makes sense when all meals are shown.
+  const groupBy = groupByRaw === 'meal' && !allMeals ? 'diet' : groupByRaw;
   const [open, setOpen] = useState({});
   const canProduce = CAN.produce.includes(role);
 
@@ -59,7 +67,7 @@ function Rekap() {
     }
     if (groupBy === 'meal') return [o.meal, `Makan ${mealById[o.meal].label.toLowerCase()}`, `Kirim ${mealById[o.meal].kirim}`];
     const c = componentsForOrder(data, o);
-    return [`${c.pokok}|${c.lauk}`, `${DISHES[c.pokok].name} + ${c.lauk ? DISHES[c.lauk].name : 'tanpa lauk'}`, c.sayur ? DISHES[c.sayur].name : 'Formula'];
+    return [`${c.pokok}|${c.lauk}`, c.lauk ? `${DISHES[c.pokok].name} + ${DISHES[c.lauk].name}` : DISHES[c.pokok].name, c.sayur ? `Sayur: ${DISHES[c.sayur].name}` : 'Makanan cair'];
   };
   const groups = useMemo(() => {
     const m = new Map();
@@ -73,6 +81,11 @@ function Rekap() {
   }, [active, groupBy]);
 
   const count = (list, st) => list.filter((o) => o.production === st).length;
+  const mealSel = mealById[filters.meal];
+  // Kitchen is late: today, one meal, past its send time, portions not started.
+  const late = Boolean(mealSel && filters.date === todayStr() && nowStr().slice(11) > mealSel.kirim && count(active, 'belum') > 0);
+  const notCounted = [excluded > 0 && `${excluded} belum disetujui`, heldPuasa.length > 0 && `${heldPuasa.length} ditahan puasa`].filter(Boolean);
+  const excludedNote = notCounted.length ? `Tidak termasuk ${notCounted.join(' dan ')}` : '';
   const move = async (list, to, label) => {
     const result = await runOnlineAction(() => setProduction(list.map((o) => o.id), to));
     if (!result.ok) return;
@@ -83,17 +96,28 @@ function Rekap() {
 
   const needsAll = ingredientNeeds(data, active);
   const needsLeft = Object.fromEntries(ingredientNeeds(data, active.filter((o) => o.production === 'belum')).map((n) => [n.itemId, n]));
+  // Shortages first, then below-minimum, then enough, then not countable; A–Z within each.
+  const needsSorted = needsAll
+    .map((n) => {
+      const st = data.stock.find((s) => s.id === n.itemId);
+      const left = needsLeft[n.itemId]?.qty || 0;
+      const usable = usableQty(st, filters.date > todayStr() ? filters.date : todayStr());
+      const expired = usable < st.qty;
+      const rank = !n.ok ? 3 : usable < left ? 0 : usable - left < st.min ? 1 : 2;
+      return { n, st, left, usable, expired, rank };
+    })
+    .sort((a, b) => a.rank - b.rank || stockMetaById[a.n.itemId].name.localeCompare(stockMetaById[b.n.itemId].name, 'id'));
 
   return (
     <div className="col gap16">
       <div className="flowbar" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
         {[
-          ['Porsi disetujui (aktif)', active.length, `${heldPuasa.length} ditahan puasa, ${excluded} belum disetujui — tidak dihitung`],
-          ['Belum dimulai', count(active, 'belum'), 'Menunggu dapur'],
-          ['Mulai disiapkan', count(active, 'disiapkan'), 'Sedang diolah'],
-          ['Siap dikirim', count(active, 'siap'), 'Diserahkan ke distribusi'],
-        ].map(([k, v, d]) => (
-          <div key={k} className="flow-step" style={{ cursor: 'default' }}>
+          ['Porsi disetujui', active.length, excludedNote],
+          ['Belum dimulai', count(active, 'belum'), mealSel ? (late ? `Lewat jam kirim ${mealSel.label.toLowerCase()} ${mealSel.kirim}` : `Kirim ${mealSel.label.toLowerCase()} ${mealSel.kirim}`) : '', late],
+          ['Disiapkan', count(active, 'disiapkan'), ''],
+          ['Siap dikirim', count(active, 'siap'), ''],
+        ].map(([k, v, d, warn]) => (
+          <div key={k} className={`flow-step static${warn ? ' late' : ''}`}>
             <span className="flow-k">{k}</span>
             <span className="flow-v">{v}</span>
             <span className="flow-d">{d}</span>
@@ -115,8 +139,8 @@ function Rekap() {
               return (
                 <div key={o.id} className="row" style={{ padding: '10px 16px', borderBottom: '1px solid var(--border)' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="strong">{p.name} <span className="muted small">· {wardById[p.wardId].name} {p.bed} · {mealById[o.meal].label}</span></div>
-                    <div className="small ink2">{formById[old.formId].name} → <b>{formById[o.formId].name}</b>{old.dietId !== o.dietId && <> · {dietById[old.dietId].short} → <b>{dietById[o.dietId].short}</b></>} · menunggu verifikasi dietisien. Porsi lama ({old.id}) tetap dihitung satu kali.</div>
+                    <div className="strong">{p.name}<span className="muted small"><Sep />{wardById[p.wardId].name} {p.bed}<Sep />{mealById[o.meal].label}</span></div>
+                    <div className="small ink2">{formById[old.formId].name} → <b>{formById[o.formId].name}</b>{old.dietId !== o.dietId && <><Sep />{dietById[old.dietId].name} → <b>{dietById[o.dietId].name}</b></>}<Sep />menunggu verifikasi dietisien. Porsi lama ({old.id}) tetap dihitung satu kali.</div>
                   </div>
                   <Pill tone="amber">Menunggu verifikasi</Pill>
                   <button className="btn sm" onClick={() => openOrder(o.id)}>Buka</button>
@@ -128,12 +152,12 @@ function Rekap() {
               return (
                 <div key={o.id} className="row" style={{ padding: '10px 16px', borderBottom: '1px solid var(--border)' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="strong">{p.name} <span className="muted small">· {wardById[p.wardId].name} {p.bed} · {mealById[o.meal].label}</span></div>
+                    <div className="strong">{p.name}<span className="muted small"><Sep />{wardById[p.wardId].name} {p.bed}<Sep />{mealById[o.meal].label}</span></div>
                     <div className="small ink2">Versi {o.version} disetujui: {dietById[o.dietId].name}, {formById[o.formId].name}. Siapkan ulang; label lama tidak berlaku.</div>
                   </div>
                   <ProdStatus status={o.production} />
-                  <button className="btn sm" disabled={!canProduce} onClick={() => runOnlineAction(() => ack(o.id), () => toast.success('Perubahan ditinjau dapur'))}>Tandai ditinjau</button>
-                  <button className="btn sm ghost" onClick={() => openOrder(o.id)}>Buka</button>
+                  {canProduce && <button className="btn sm" onClick={() => runOnlineAction(() => ack(o.id), () => toast.success('Perubahan ditinjau dapur'))}>Tandai sudah ditinjau</button>}
+                  <button className="btn sm" onClick={() => openOrder(o.id)}>Buka</button>
                 </div>
               );
             })}
@@ -146,11 +170,11 @@ function Rekap() {
           <h3>Rekap kebutuhan porsi</h3>
           <span className="spacer" />
           <span className="xs muted">Kelompokkan</span>
-          <Segmented value={groupBy} onChange={(v) => { setGroupBy(v); setOpen({}); }} label="Kelompokkan" options={[{ value: 'diet', label: 'Diet & bentuk' }, { value: 'menu', label: 'Menu' }, { value: 'ward', label: 'Bangsal' }, { value: 'meal', label: 'Waktu makan' }]} />
+          <Segmented value={groupBy} onChange={(v) => { setGroupBy(v); setOpen({}); }} label="Kelompokkan" options={[{ value: 'diet', label: 'Diet dan bentuk' }, { value: 'menu', label: 'Menu' }, { value: 'ward', label: 'Bangsal' }, ...(allMeals ? [{ value: 'meal', label: 'Waktu makan' }] : [])]} />
         </div>
-        {!canProduce && <div className="xs muted" style={{ padding: '8px 16px 0' }}>{CAN_REASON.produce}</div>}
+        {!canProduce && <div className="xs muted" style={{ padding: '8px 16px 0' }}>{CAN_REASON.produce} Anda dapat melihat status.</div>}
         {groups.length === 0 ? (
-          <EmptyState icon={ChefHat} title="Belum ada porsi aktif">Porsi muncul di sini setelah pesanan diet disetujui. Buka halaman Pesanan Diet untuk memverifikasi pesanan yang menunggu.</EmptyState>
+          <EmptyState icon={ChefHat} title="Belum ada porsi disetujui" action={<button className="btn sm" onClick={() => go('pesanan')}>Buka Pesanan Diet</button>}>Porsi muncul di sini setelah pesanan diet disetujui.</EmptyState>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
@@ -159,10 +183,10 @@ function Rekap() {
                   <th style={{ width: 28 }} />
                   <th>Kelompok</th>
                   <th className="r">Disetujui</th>
-                  <th className="r">Belum</th>
+                  <th className="r">Belum dimulai</th>
                   <th className="r">Disiapkan</th>
-                  <th className="r">Siap kirim</th>
-                  <th>Tindakan</th>
+                  <th className="r">Siap dikirim</th>
+                  <th>{canProduce ? 'Tindakan' : ''}</th>
                 </tr>
               </thead>
               <tbody>
@@ -171,13 +195,14 @@ function Rekap() {
                   const prep = g.orders.filter((o) => o.production === 'disiapkan');
                   const isOpen = open[g.key];
                   const rev = g.orders.filter((o) => o.kitchenReview).length;
+                  const conf = g.orders.filter((o) => conflictSlots(data, o, pm[o.patientId]).length > 0).length;
                   return (
                     <Fragment key={g.key}>
                       <tr className="clickable" onClick={() => setOpen({ ...open, [g.key]: !isOpen })} aria-expanded={!!isOpen}>
                         <td>{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</td>
                         <td>
                           <div className="cell-name">{g.label}</div>
-                          <div className="cell-sub">{g.sub}{rev ? <span style={{ color: 'var(--red)' }}> · {rev} perubahan perlu ditinjau</span> : null}</div>
+                          <div className="cell-sub">{g.sub}{conf ? <span style={{ color: 'var(--red)' }}><Sep />{conf} konflik alergi</span> : null}{rev ? <span style={{ color: 'var(--red)' }}><Sep />{rev} perubahan perlu ditinjau</span> : null}</div>
                         </td>
                         <td className="r strong">{g.orders.length}</td>
                         <td className="r">{belum.length}</td>
@@ -185,30 +210,48 @@ function Rekap() {
                         <td className="r">{count(g.orders, 'siap')}</td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="row gap4">
-                            <button className="btn sm" disabled={!canProduce || !belum.length} onClick={() => move(belum, 'disiapkan', 'mulai disiapkan')}>
-                              <Play size={13} /> Siapkan {belum.length || ''}
-                            </button>
-                            <button className="btn sm" disabled={!canProduce || !prep.length} onClick={() => move(prep, 'siap', 'siap dikirim')}>
-                              <PackageCheck size={13} /> Siap {prep.length || ''}
-                            </button>
+                            {canProduce && belum.length > 0 && (
+                              <button className="btn sm" onClick={() => move(belum, 'disiapkan', 'mulai disiapkan')}>
+                                <Play size={13} /> Siapkan ({belum.length})
+                              </button>
+                            )}
+                            {canProduce && prep.length > 0 && (
+                              <button className="btn sm" onClick={() => move(prep, 'siap', 'siap dikirim')}>
+                                <PackageCheck size={13} /> Tandai siap ({prep.length})
+                              </button>
+                            )}
+                            {!belum.length && !prep.length && <span className="xs muted">Selesai</span>}
                           </div>
                         </td>
                       </tr>
                       {isOpen &&
                         g.orders.map((o) => {
                           const p = pm[o.patientId];
+                          const hasConflict = conflictSlots(data, o, p).length > 0;
+                          // Only what the group heading does not already say.
+                          const subBits = [
+                            o.id,
+                            groupBy !== 'ward' && `${wardById[p.wardId].name} ${p.bed}`,
+                            groupBy === 'ward' && p.bed,
+                            allMeals && groupBy !== 'meal' && mealById[o.meal].label,
+                            groupBy !== 'diet' && `${dietById[o.dietId].name}, ${formById[o.formId].name}`,
+                            o.substitution && 'ada pengganti',
+                          ].filter(Boolean);
                           return (
-                            <tr key={o.id} style={{ background: '#fcfbf8' }}>
+                            <tr key={o.id} className="prod-child">
                               <td />
                               <td>
-                                <button className="btn ghost sm" style={{ padding: 0, minHeight: 0, fontWeight: 600 }} onClick={() => openOrder(o.id)}>{p.name}</button>
-                                <div className="cell-sub">{o.id} · {wardById[p.wardId].name} {p.bed} · {mealById[o.meal].label} · {dietById[o.dietId].short}/{formById[o.formId].name}{o.substitution ? ' · ada pengganti' : ''}</div>
+                                <div className="row gap4" style={{ alignItems: 'center' }}>
+                                  <button className="btn ghost sm" style={{ padding: 0, minHeight: 0, fontWeight: 600 }} onClick={() => openOrder(o.id)}>{p.name}</button>
+                                  {hasConflict && <span className="flag allergy solid" title="Menu mengandung alergen pasien"><ShieldAlert size={13} aria-hidden /> Konflik alergi</span>}
+                                </div>
+                                <div className="cell-sub">{subBits.map((b, i) => <Fragment key={i}>{i > 0 && <Sep />}{b}</Fragment>)}</div>
                               </td>
                               <td colSpan={4}><ProdStatus status={o.production} /></td>
                               <td>
                                 <div className="row gap4">
-                                  {o.production === 'belum' && <button className="btn sm ghost" disabled={!canProduce} onClick={() => move([o], 'disiapkan', 'mulai disiapkan')}>Siapkan</button>}
-                                  {o.production === 'disiapkan' && <button className="btn sm ghost" disabled={!canProduce} onClick={() => move([o], 'siap', 'siap dikirim')}>Tandai siap</button>}
+                                  {canProduce && o.production === 'belum' && <button className="btn sm" onClick={() => move([o], 'disiapkan', 'mulai disiapkan')}>Siapkan</button>}
+                                  {canProduce && o.production === 'disiapkan' && <button className="btn sm" onClick={() => move([o], 'siap', 'siap dikirim')}>Tandai siap</button>}
                                 </div>
                               </td>
                             </tr>
@@ -233,44 +276,47 @@ function Rekap() {
           </div>
         )}
         <div className="def" style={{ margin: '0 16px 14px' }}>
-          <b>Dasar perhitungan:</b> hanya pesanan berstatus disetujui. Draf, menunggu verifikasi, dibatalkan, versi yang sudah digantikan, dan porsi pada waktu puasa tidak dihitung. Perubahan pesanan menghasilkan satu porsi aktif: versi lama sampai perubahan disetujui, lalu versi baru.
+          Hanya pesanan disetujui yang dihitung. Selama perubahan menunggu verifikasi, versi lama tetap dihitung.
         </div>
       </section>
 
       <section className="card">
         <div className="card-h">
-          <h3>Kebutuhan bahan berdasarkan resep</h3>
+          <h3>Kebutuhan bahan</h3>
           <span className="spacer" />
-          <span className="xs muted">{active.length} porsi aktif</span>
+          {active.length > 0 && <span className="xs muted">Untuk {active.length} porsi disetujui</span>}
         </div>
+        {needsAll.length === 0 ? (
+          <EmptyState icon={ChefHat} title="Belum ada kebutuhan bahan">Kebutuhan muncul setelah pesanan disetujui.</EmptyState>
+        ) : (
         <div style={{ overflowX: 'auto' }}>
-          <table className="tbl compact">
+          <table className="tbl compact needs-tbl">
             <thead>
               <tr>
                 <th>Bahan</th>
                 <th className="r">Total kebutuhan</th>
-                <th className="r">Belum diproduksi</th>
+                <th className="r">Sisa kebutuhan</th>
                 <th className="r">Stok tersedia</th>
                 <th>Status</th>
               </tr>
             </thead>
             <tbody>
-              {needsAll.map((n) => {
+              {needsSorted.map(({ n, st, left, usable, expired }) => {
                 const meta = stockMetaById[n.itemId];
-                const st = data.stock.find((s) => s.id === n.itemId);
-                const left = needsLeft[n.itemId]?.qty || 0;
                 return (
                   <tr key={n.itemId}>
-                    <td><div className="strong small">{meta.name}</div><div className="cell-sub">{meta.cat} · {n.portions} porsi</div></td>
+                    <td><div className="strong small">{meta.name}</div><div className="cell-sub">{meta.cat}<Sep />{n.portions} porsi</div></td>
                     <td className="r">{n.ok ? fmtQty(n.qty, n.unit) : '—'}</td>
                     <td className="r">{n.ok ? fmtQty(left, n.unit) : '—'}</td>
-                    <td className="r">{fmtQty(st.qty, st.unit)}</td>
+                    <td className="r">{fmtQty(st.qty, st.unit)}{expired && <div className="cell-sub rel-red">kedaluwarsa</div>}</td>
                     <td>
                       {!n.ok ? (
-                        <Pill tone="gray" icon={Info} title={`Resep dalam ${n.recipeUnit}, stok dalam ${n.unit}`}>Satuan resep ({n.recipeUnit}) ≠ stok ({n.unit}), tidak dihitung</Pill>
-                      ) : st.qty < left ? (
-                        <Pill tone="red">Kurang {fmtQty(left - st.qty, n.unit)}</Pill>
-                      ) : st.qty - left < st.min ? (
+                        <Pill tone="gray" icon={Info} title={`Resep dalam ${n.recipeUnit}, stok dalam ${n.unit}`}>Tidak dihitung</Pill>
+                      ) : expired && usable < left ? (
+                        <Pill tone="red">Stok kedaluwarsa</Pill>
+                      ) : usable < left ? (
+                        <Pill tone="red">Kurang {fmtQty(left - usable, n.unit)}</Pill>
+                      ) : usable - left < st.min ? (
                         <Pill tone="amber">Cukup, sisa di bawah minimum</Pill>
                       ) : (
                         <Pill tone="green">Cukup</Pill>
@@ -282,9 +328,12 @@ function Rekap() {
             </tbody>
           </table>
         </div>
-        <div className="def" style={{ margin: '0 16px 14px' }}>
-          <b>Catatan:</b> kebutuhan dihitung dari resep standar per porsi dan dikonversi ke satuan stok (g→kg, ml→L). Bahan yang satuannya tidak dapat dikonversi ditampilkan tanpa angka. Stok berkurang otomatis saat porsi mulai disiapkan.
-        </div>
+        )}
+        {needsAll.length > 0 && (
+          <div className="def" style={{ margin: '0 16px 14px' }}>
+            Dihitung dari resep standar per porsi. Stok berkurang otomatis saat porsi mulai disiapkan.
+          </div>
+        )}
       </section>
     </div>
   );
@@ -311,8 +360,6 @@ function MenuPlan() {
         <div className="card-h">
           <CalendarDays size={16} className="muted" />
           <h3>Siklus menu 7 hari</h3>
-          <span className="spacer" />
-          <span className="xs muted">Hari siklus untuk {fmtDate(filters.date)}: Hari {baseIdx + 1}</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(110px, 1fr))', overflowX: 'auto' }}>
           {MENU_CYCLE.map((c, i) => (
@@ -325,7 +372,7 @@ function MenuPlan() {
                 padding: '10px 12px', textAlign: 'left', cursor: 'pointer', boxShadow: day === i ? 'inset 0 -3px 0 var(--primary)' : 'none', minWidth: 0,
               }}
             >
-              <div className="strong small">Hari {i + 1}{i === baseIdx ? ' · terpilih' : ''}</div>
+              <div className="strong small">Hari {i + 1}{i === baseIdx && <span className="day-chip">{filters.date === todayStr() ? 'hari ini' : 'tanggal filter'}</span>}</div>
               <div className="xs muted">{fmtDay(dateFor(i))}, {fmtDate(dateFor(i)).replace(/ \d{4}$/, '')}</div>
               <div className="xs ink2 truncate mt4" title={DISHES[c[meal][0]].name}>{DISHES[c[meal][0]].name}</div>
             </button>
@@ -333,10 +380,10 @@ function MenuPlan() {
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 16 }} className="menu-grid">
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)', gap: 16, alignItems: 'start' }} className="menu-grid">
         <section className="card">
           <div className="card-h wrap">
-            <h3>Baki makan · Hari {day + 1}</h3>
+            <h3>Baki makan<Sep />Hari {day + 1}</h3>
             <span className="spacer" />
             <Segmented value={meal} onChange={setMeal} label="Waktu makan" options={MEALS.map((x) => ({ value: x.id, label: x.label }))} />
           </div>
@@ -353,9 +400,9 @@ function MenuPlan() {
         </section>
 
         <section className="card">
-          <div className="card-h"><h3>Komponen & alergen</h3></div>
+          <div className="card-h"><h3>Komponen dan alergen</h3></div>
           <table className="tbl compact">
-            <thead><tr><th>Komponen</th><th>Hidangan</th><th className="r">Energi*</th><th className="r">Protein*</th></tr></thead>
+            <thead><tr><th>Komponen</th><th>Hidangan</th><th className="r">Energi (kkal)*</th><th className="r">Protein (g)*</th></tr></thead>
             <tbody>
               {TRAY_SLOTS.map((s) => {
                 const d = comps[s.key];
@@ -366,7 +413,7 @@ function MenuPlan() {
                       {d ? DISHES[d].name : <span className="muted">—</span>}
                       {d && DISHES[d].allergens.length > 0 && (
                         <div className="chips mt4">
-                          {DISHES[d].allergens.map((a) => <span key={a} className="flag allergy" style={{ minHeight: 20, fontSize: 11.5 }}>{allergenById[a].name}</span>)}
+                          {DISHES[d].allergens.map((a) => <span key={a} className="flag allergy soft" style={{ minHeight: 20, fontSize: 'var(--fs-xs)' }}>{allergenById[a].name}</span>)}
                         </div>
                       )}
                     </td>
@@ -380,11 +427,9 @@ function MenuPlan() {
               <tr><td colSpan={2} className="strong" style={{ padding: '8px 12px' }}>Estimasi per porsi</td><td className="r strong" style={{ padding: '8px 12px' }}>{nut.e} kkal</td><td className="r strong" style={{ padding: '8px 12px' }}>{nut.p.toLocaleString('id-ID')} g</td></tr>
             </tfoot>
           </table>
+          <p className="xs muted" style={{ margin: '6px 12px 0' }}>*Perkiraan dari resep standar per porsi, bukan hasil analisis laboratorium.</p>
           <div className="card-b">
-            <div className="def" style={{ marginTop: 0 }}>
-              <b>*Estimasi:</b> nilai gizi merupakan perkiraan dari resep standar per porsi, bukan hasil analisis laboratorium.
-            </div>
-            <div className="section-title mt12">Alergen pada menu ini</div>
+            <div className="section-title">Alergen pada menu ini</div>
             <div className="chips mt8">
               {allergens.length ? allergens.map((a) => <span key={a} className="flag allergy">{allergenById[a].name}</span>) : <span className="small muted">Tidak ada alergen terdaftar</span>}
             </div>
@@ -394,7 +439,7 @@ function MenuPlan() {
             </ul>
             <div className="section-title mt16">Penyesuaian per jenis diet</div>
             <ul className="small ink2" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-              {DIETS.map((d) => <li key={d.id}><b>{d.short}</b> — {d.note}</li>)}
+              {DIETS.map((d) => <li key={d.id}><b>{d.name}:</b> {d.note}</li>)}
             </ul>
           </div>
         </section>

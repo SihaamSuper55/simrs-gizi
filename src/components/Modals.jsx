@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ShieldAlert, CheckCircle2, Printer, Download, UserCheck, AlertTriangle } from 'lucide-react';
 import { useStore } from '../store.js';
-import { Modal, Field, AllergyFlag, PuasaFlag, Kv } from './ui.jsx';
+import { Modal, Field, AllergyFlag, PuasaFlag, Kv, Sep } from './ui.jsx';
 import { DISHES, HOSPITAL, INTAKE_LEVELS, STAFF } from '../data/master.js';
 import { componentsForOrder, conflictSlots, alternativesFor, allergenById, dietById, formById, wardById, mealById, TRAY_SLOTS } from '../lib/logic.js';
 import { fmtDate, fmtTs, age, todayStr } from '../lib/date.js';
@@ -19,7 +19,7 @@ export default function GlobalModals() {
   const p = data.patients.find((x) => x.id === o.patientId);
   const props = { o, p, data, onClose: close };
   if (modal.type === 'resolve') return <ResolveModal {...props} />;
-  if (modal.type === 'intake') return <IntakeModal {...props} />;
+  if (modal.type === 'intake') return o.intake ? <IntakeView {...props} /> : <IntakeModal {...props} />;
   if (modal.type === 'label') return <LabelModal {...props} />;
   if (modal.type === 'receive') return <ReceiveModal {...props} />;
   if (modal.type === 'hold') return <HoldModal {...props} />;
@@ -29,8 +29,8 @@ export default function GlobalModals() {
 function Ident({ o, p }) {
   return (
     <div className="note">
-      <div className="strong" style={{ fontSize: 15 }}>{p.name}</div>
-      <div className="small ink2">No. RM {p.rm} · {wardById[p.wardId].name} {p.bed} · {fmtDate(o.date)} · Makan {mealById[o.meal].label.toLowerCase()}</div>
+      <div className="strong" style={{ fontSize: 'var(--fs-md)' }}>{p.name}</div>
+      <div className="small ink2">No. RM {p.rm}<Sep />{wardById[p.wardId].name} {p.bed}<Sep />{fmtDate(o.date)}<Sep />Makan {mealById[o.meal].label.toLowerCase()}</div>
     </div>
   );
 }
@@ -47,9 +47,9 @@ function ResolveModal({ o, p, data, onClose }) {
     if (result.ok) onClose();
   };
   return (
-    <Modal title="Tentukan komponen pengganti" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan pengganti</button></>}>
+    <Modal title="Tentukan komponen pengganti" onClose={onClose} footer={slots.length === 0 ? <button className="btn" onClick={onClose}>Tutup</button> : <><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan pengganti</button></>}>
       <Ident o={o} p={p} />
-      <div className="mt12"><AllergyFlag allergy={p.allergy} conflict /></div>
+      <div className="mt12"><AllergyFlag allergy={p.allergy} conflict={slots.length > 0} /></div>
       <div className="col gap12 mt16">
         {slots.length === 0 && <div className="callout green"><CheckCircle2 size={16} />Tidak ada konflik alergi pada pesanan ini.</div>}
         {slots.map((s) => (
@@ -64,6 +64,32 @@ function ResolveModal({ o, p, data, onClose }) {
         ))}
       </div>
       <p className="xs muted mt12">Pilihan hanya menampilkan hidangan yang tidak mengandung alergen pasien menurut data resep. Jika produksi sudah dimulai, dapur akan diminta meninjau ulang.</p>
+    </Modal>
+  );
+}
+
+function IntakeView({ o, p, data, onClose }) {
+  const comps = componentsForOrder(data, o);
+  const keys = TRAY_SLOTS.filter((t) => comps[t.key]);
+  const it = o.intake;
+  const levelLabel = (v) => INTAKE_LEVELS.find((l) => l.v === v)?.label || '—';
+  return (
+    <Modal title={`Asupan makan ${mealById[o.meal].label.toLowerCase()}`} sub={it.method === 'visual' ? 'Estimasi visual' : 'Penimbangan sisa'} size="wide" onClose={onClose} footer={<button className="btn" onClick={onClose}>Tutup</button>}>
+      <Ident o={o} p={p} />
+      <div className="table-wrap mt12">
+        <table className="tbl compact">
+          <thead><tr><th>Komponen</th><th>{it.method === 'visual' ? 'Sisa makanan' : 'Berat sisa'}</th></tr></thead>
+          <tbody>
+            {keys.map((k) => (
+              <tr key={k.key}>
+                <td><div className="strong small">{k.label}</div><div className="xs muted">{DISHES[comps[k.key]].name}</div></td>
+                <td>{it.method === 'visual' ? levelLabel(it.items?.[k.key]) : `${it.grams?.[k.key] ?? '—'} g`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted mt12">Dicatat {it.by}, {fmtTs(it.at)}{it.note ? <><Sep />Catatan: {it.note}</> : null}</p>
     </Modal>
   );
 }
@@ -85,7 +111,7 @@ function IntakeModal({ o, p, data, onClose }) {
       if (v === '' || Number.isNaN(Number(v)) || Number(v) < 0 || Number(v) > 2000) e[k.key] = 'Isi berat sisa 0–2000 g';
     });
     setErrors(e);
-    if (Object.keys(e).length) return toast.error('Lengkapi catatan setiap komponen.');
+    if (Object.keys(e).length) return toast.error('Lengkapi catatan setiap komponen');
     const result = await runOnlineAction(
       () => record(o.id, method === 'visual' ? { method, items, grams: null, note } : { method, items: null, grams: Object.fromEntries(Object.entries(grams).map(([k, v]) => [k, Number(v)])), note }),
       () => toast.success('Catatan asupan disimpan'),
@@ -93,7 +119,7 @@ function IntakeModal({ o, p, data, onClose }) {
     if (result.ok) onClose();
   };
   return (
-    <Modal title="Catat asupan & sisa makanan" size="wide" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan catatan</button></>}>
+    <Modal title="Catat asupan dan sisa makanan" size="wide" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan catatan</button></>}>
       <Ident o={o} p={p} />
       <div className="row wrap mt12">
         <span className="field-label">Metode</span>
@@ -102,14 +128,19 @@ function IntakeModal({ o, p, data, onClose }) {
           <button type="button" aria-pressed={method === 'timbang'} onClick={() => setMethod('timbang')}>Penimbangan sisa</button>
         </div>
       </div>
-      <p className="xs muted mt8">
+      <div className="row mt8" style={{ alignItems: 'flex-start' }}>
+      <p className="xs muted" style={{ flex: 1, margin: 0 }}>
         {method === 'visual'
           ? 'Estimasi visual adalah perkiraan petugas dari sisa di baki, bukan hasil pengukuran. Laporan menandainya sebagai estimasi.'
           : 'Timbang sisa setiap komponen dalam gram. Hasil dicatat sebagai pengukuran.'}
       </p>
+      {method === 'visual' && (
+        <button type="button" className="btn sm" onClick={() => { setItems(Object.fromEntries(keys.map((k) => [k.key, 100]))); setErrors({}); }}>Semua habis</button>
+      )}
+      </div>
       <div className="table-wrap mt12">
         <table className="tbl compact">
-          <thead><tr><th>Komponen</th><th>{method === 'visual' ? 'Bagian yang dimakan' : 'Berat sisa'}</th></tr></thead>
+          <thead><tr><th>Komponen</th><th>{method === 'visual' ? 'Sisa makanan' : 'Berat sisa'}</th></tr></thead>
           <tbody>
             {keys.map((k) => (
               <tr key={k.key}>
@@ -147,12 +178,12 @@ function IntakeModal({ o, p, data, onClose }) {
 
 export function FoodLabel({ o, p }) {
   const invalid = o.status === 'diganti' || o.status === 'dibatalkan' || o.labelValid === false;
-  const allergyText = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI — KONFIRMASI' : 'Tidak ada alergi yang diketahui';
+  const allergyText = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
   return (
     <div className="label-sheet">
       <div className="lb-top">
         <span><b>{HOSPITAL.name}</b><br />{HOSPITAL.unit}</span>
-        <span style={{ textAlign: 'right' }}>{o.id} · v{o.version}<br />{fmtDate(o.date)} · {mealById[o.meal].label.toUpperCase()}</span>
+        <span style={{ textAlign: 'right' }}>{o.id} (v{o.version})<br />{fmtDate(o.date)}, {mealById[o.meal].label.toUpperCase()}</span>
       </div>
       <div className="lb-name">{p.name}</div>
       <dl className="lb-grid">
@@ -164,7 +195,7 @@ export function FoodLabel({ o, p }) {
       </dl>
       <div className="lb-allergy" style={p.allergy.status === 'tidak_ada' ? { borderWidth: 1, fontWeight: 500 } : undefined}>{allergyText}</div>
       {invalid && (
-        <div className="lb-void"><span>LABEL TIDAK BERLAKU<br /><small style={{ fontSize: 12 }}>{o.status === 'diganti' ? `Diganti ${o.replacedById}` : 'Pesanan dibatalkan'}</small></span></div>
+        <div className="lb-void"><span>LABEL TIDAK BERLAKU<br /><small style={{ fontSize: 'var(--fs-xs)' }}>{o.status === 'diganti' ? `Diganti ${o.replacedById}` : 'Pesanan dibatalkan'}</small></span></div>
       )}
     </div>
   );
@@ -172,8 +203,8 @@ export function FoodLabel({ o, p }) {
 
 function labelHtml(o, p) {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const allergy = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI — KONFIRMASI' : 'Tidak ada alergi yang diketahui';
-  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Label ${esc(o.id)}</title><style>body{font:13px Arial,sans-serif;margin:0;padding:8mm}.l{width:90mm;border:1.5px solid #000;border-radius:3mm;padding:4mm}.t{display:flex;justify-content:space-between;font-size:10px;border-bottom:1px dashed #888;padding-bottom:2mm}.n{font-size:17px;font-weight:700;margin:2mm 0}table td{padding:.5mm 3mm .5mm 0}.a{border:2px solid #000;padding:1.5mm;font-weight:700;margin-top:2mm}</style></head><body onload="window.print()"><div class="l"><div class="t"><span><b>${esc(HOSPITAL.name)}</b><br>${esc(HOSPITAL.unit)}</span><span style="text-align:right">${esc(o.id)} · v${o.version}<br>${esc(fmtDate(o.date))} · ${esc(mealById[o.meal].label.toUpperCase())}</span></div><div class="n">${esc(p.name)}</div><table><tr><td>No. RM</td><td><b>${esc(p.rm)}</b></td></tr><tr><td>Tgl lahir</td><td><b>${esc(fmtDate(p.birth))}</b></td></tr><tr><td>Bangsal / TT</td><td><b>${esc(wardById[p.wardId].name)} / ${esc(p.bed)}</b></td></tr><tr><td>Diet</td><td><b>${esc(dietById[o.dietId].name)}</b></td></tr><tr><td>Bentuk</td><td><b>${esc(formById[o.formId].name)}</b></td></tr></table><div class="a">${esc(allergy)}</div></div></body></html>`;
+  const allergy = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Label ${esc(o.id)}</title><style>body{font:13px Arial,sans-serif;margin:0;padding:8mm}.l{width:90mm;border:1.5px solid #000;border-radius:3mm;padding:4mm}.t{display:flex;justify-content:space-between;font-size:10px;border-bottom:1px dashed #888;padding-bottom:2mm}.n{font-size:17px;font-weight:700;margin:2mm 0}table td{padding:.5mm 3mm .5mm 0}.a{border:2px solid #000;padding:1.5mm;font-weight:700;margin-top:2mm}</style></head><body onload="window.print()"><div class="l"><div class="t"><span><b>${esc(HOSPITAL.name)}</b><br>${esc(HOSPITAL.unit)}</span><span style="text-align:right">${esc(o.id)} (v${o.version})<br>${esc(fmtDate(o.date))}, ${esc(mealById[o.meal].label.toUpperCase())}</span></div><div class="n">${esc(p.name)}</div><table><tr><td>No. RM</td><td><b>${esc(p.rm)}</b></td></tr><tr><td>Tgl lahir</td><td><b>${esc(fmtDate(p.birth))}</b></td></tr><tr><td>Bangsal / TT</td><td><b>${esc(wardById[p.wardId].name)} / ${esc(p.bed)}</b></td></tr><tr><td>Diet</td><td><b>${esc(dietById[o.dietId].name)}</b></td></tr><tr><td>Bentuk</td><td><b>${esc(formById[o.formId].name)}</b></td></tr></table><div class="a">${esc(allergy)}</div></div></body></html>`;
 }
 
 function LabelModal({ o, p, onClose }) {
@@ -196,7 +227,7 @@ function LabelModal({ o, p, onClose }) {
       if (!result.ok) return;
       toast.success('Berkas label disiapkan untuk dicetak');
     } catch {
-      toast.error('Unduhan dibatalkan.');
+      toast.error('Unduhan dibatalkan');
     }
   };
   return (
@@ -231,7 +262,7 @@ function ReceiveModal({ o, p, onClose }) {
     if (!ok) return setErr('Lengkapi pencocokan identitas dan nama penerima.');
     const result = await runOnlineAction(
       () => confirm(o.id, receiver.trim()),
-      () => toast.success(`Makanan diterima — ${p.name}`),
+      () => toast.success(`Makanan diterima: ${p.name}`),
     );
     if (result.ok) onClose();
   };
@@ -241,12 +272,12 @@ function ReceiveModal({ o, p, onClose }) {
       sub="Cocokkan identitas pasien sebelum makanan diserahkan"
       icon={<UserCheck size={20} className="muted" />}
       onClose={onClose}
-      footer={<><button className="btn touch" onClick={onClose}>Batal</button><button className="btn primary touch" onClick={submit} disabled={!ok}>Konfirmasi Diterima</button></>}
+      footer={<>{!ok && <span className="xs muted" style={{ marginRight: 'auto' }}>Centang kedua pencocokan dan isi nama penerima</span>}<button className="btn touch" onClick={onClose}>Batal</button><button className="btn primary touch" onClick={submit} disabled={!ok}>Konfirmasi diterima</button></>}
     >
       <Kv
         items={[
-          ['Nama pasien', <b key="n" style={{ fontSize: 15 }}>{p.name}</b>],
-          ['No. RM', <b key="r" className="num">{p.rm}</b>],
+          ['Nama pasien', <b key="n" style={{ fontSize: 'var(--fs-md)' }}>{p.name}</b>],
+          ['No. RM', <b key="r">{p.rm}</b>],
           ['Tanggal lahir', `${fmtDate(p.birth)} (${age(p.birth, todayStr())})`],
           ['Lokasi', `${wardById[p.wardId].name} · ${p.bed}`],
           ['Diet / bentuk', `${dietById[o.dietId].name} · ${formById[o.formId].name}`],
@@ -289,7 +320,7 @@ function HoldModal({ o, p, onClose }) {
         if (reason.trim().length < 3) return setErr('Tuliskan alasan penahanan.');
         const result = await runOnlineAction(() => hold(o.id, reason.trim()), () => toast.success('Pengiriman ditahan'));
         if (result.ok) onClose();
-      }}>Tahan Pengiriman</button></>}
+      }}>Tahan pengiriman</button></>}
     >
       <Ident o={o} p={p} />
       <div className="chips mt12">
