@@ -10,6 +10,18 @@ export const formById = Object.fromEntries(FORMS.map((f) => [f.id, f]));
 export const allergenById = Object.fromEntries(ALLERGENS.map((a) => [a.id, a]));
 export const stockMetaById = Object.fromEntries(STOCK_ITEMS.map((s) => [s.id, s]));
 
+export function otherAllergenText(allergy) {
+  return allergy?.status === 'ada' ? String(allergy.other || '').trim() : '';
+}
+
+export function allergyDescription(allergy) {
+  if (allergy?.status !== 'ada') return '';
+  const selected = (Array.isArray(allergy.items) ? allergy.items : []).map((id) => allergenById[id]?.name || id);
+  const other = otherAllergenText(allergy);
+  if (other) selected.push(`Alergen lain: ${other}`);
+  return selected.join(', ');
+}
+
 export function cycleIndex(data, date) {
   const { date: anchorDate, day } = data.cycleAnchor;
   const diff = dayDiff(anchorDate, date);
@@ -167,7 +179,9 @@ export function summarize(data, filters) {
 export function needsReview(data, o, patient) {
   if (o.status === 'menunggu' || o.status === 'revisi') return true;
   if (o.status === 'disetujui' && o.kitchenReview) return true;
-  if (o.status === 'disetujui' && o.dist !== 'diterima' && allergyConflicts(data, o, patient).length) return true;
+  if (o.status === 'disetujui' && o.dist !== 'diterima') {
+    if (otherAllergenText(patient?.allergy) || allergyConflicts(data, o, patient).length) return true;
+  }
   return false;
 }
 

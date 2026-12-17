@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { X, Plus, ShieldQuestion, MoonStar, Check, ChevronDown, Lock, ClipboardList } from 'lucide-react';
+import { X, Plus, ShieldQuestion, MoonStar, Check, ChevronDown, Lock, ClipboardList, AlertTriangle } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
 import { AllergyFlag, PuasaFlag, Field, Modal, Kv, OrderStatus, DistStatus, useDirtyGuard, ConfirmDialog, Drawer, EmptyState, Sep } from './ui.jsx';
 import { ALLERGENS, MEALS } from '../data/master.js';
@@ -534,14 +534,15 @@ function History({ p, data }) {
 function AllergyModal({ p, onClose }) {
   const setAllergy = useStore((s) => s.setAllergy);
   const [status, setStatus] = useState(p.allergy.status);
-  const [items, setItems] = useState(p.allergy.items);
+  const [items, setItems] = useState(p.allergy.items || []);
+  const [other, setOther] = useState(p.allergy.other || '');
   const [note, setNote] = useState(p.allergy.note || '');
   const [err, setErr] = useState('');
   const toggle = (id) => setItems(items.includes(id) ? items.filter((x) => x !== id) : [...items, id]);
   const submit = async () => {
-    if (status === 'ada' && items.length === 0) return setErr('Pilih minimal satu alergen.');
+    if (status === 'ada' && items.length === 0 && !other.trim()) return setErr('Pilih alergen atau isi alergen lain.');
     if (status === 'ada' && !note.trim()) return setErr('Catat sumber konfirmasi (mis. pasien, keluarga, rekam medis).');
-    const result = await runOnlineAction(() => setAllergy(p.id, { status, items, note }), () => toast.success('Informasi alergi diperbarui'));
+    const result = await runOnlineAction(() => setAllergy(p.id, { status, items, other, note }), () => toast.success('Informasi alergi diperbarui'));
     if (result.ok) onClose();
   };
   return (
@@ -566,13 +567,20 @@ function AllergyModal({ p, onClose }) {
       </fieldset>
       {status === 'ada' && (
         <div className="mt12">
-          <div className="field-label">Alergen</div>
+          <div className="field-label">Pilih alergen yang sesuai</div>
           <div className="chips mt8">
             {ALLERGENS.map((a) => (
               <button key={a.id} type="button" className="chip-toggle" aria-pressed={items.includes(a.id)} onClick={() => toggle(a.id)}>
                 {items.includes(a.id) && <Check size={13} />} {a.name}
               </button>
             ))}
+          </div>
+          <Field label="Alergen lain (teks bebas)" htmlFor="al-other" hint="Tulis alergen yang tidak ada pada pilihan di atas.">
+            <textarea id="al-other" className="textarea" value={other} onChange={(e) => setOther(e.target.value)} placeholder="Mis. wijen, jagung, pewarna tartrazin" />
+          </Field>
+          <div className="callout amber mt8">
+            <AlertTriangle size={15} />
+            <div>Alergen teks bebas ditampilkan pada pesanan dan label, tetapi belum dicocokkan otomatis dengan resep. Komposisi perlu diperiksa manual.</div>
           </div>
         </div>
       )}

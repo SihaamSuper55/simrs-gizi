@@ -4,11 +4,14 @@ import { X, Search, AlertTriangle, Repeat2, MoonStar, Info, Clock } from 'lucide
 import { useStore, CAN } from '../store.js';
 import { Field, AllergyFlag, PuasaFlag, useDirtyGuard, Sep } from './ui.jsx';
 import { DIETS, FORMS, MEALS } from '../data/master.js';
-import { wardById, dietById, formById, isPuasaFor, conflictSlots, allergenById } from '../lib/logic.js';
+import { wardById, dietById, formById, isPuasaFor, conflictSlots, allergenById, allergyDescription, otherAllergenText } from '../lib/logic.js';
 import { todayStr, fmtDate, nowStr } from '../lib/date.js';
 
 // Specific default allergy note so the kitchen sees what to avoid.
-const allergyDefault = (pt) => (pt?.allergy.status === 'ada' ? `Hindari ${pt.allergy.items.map((a) => (allergenById[a]?.name || a).toLowerCase()).join(', ')}.` : '');
+const allergyDefault = (pt) => {
+  const details = allergyDescription(pt?.allergy);
+  return details ? `Hindari ${details.toLowerCase()}.` : '';
+};
 import { DISHES } from '../data/master.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 
@@ -165,6 +168,15 @@ export default function OrderForm() {
             <div className="row wrap" style={{ gap: 6, marginTop: -8 }}>
               <AllergyFlag allergy={p.allergy} />
               <PuasaFlag puasa={p.puasa} />
+            </div>
+          )}
+          {p && otherAllergenText(p.allergy) && (
+            <div className="callout amber" style={{ marginTop: -6 }}>
+              <Info size={16} />
+              <div>
+                <div className="callout-t">Alergen tambahan perlu diperiksa manual</div>
+                {otherAllergenText(p.allergy)}. Alergen teks bebas belum dicocokkan otomatis dengan resep menu.
+              </div>
             </div>
           )}
 

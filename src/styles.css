@@ -317,6 +317,7 @@ p { margin: 0; }
 .flag { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 8px 2px 6px; border-radius: var(--r-sm); font-size: var(--fs-sm); font-weight: 550; border: 1px solid; white-space: nowrap; flex-shrink: 0; }
 .flag.allergy { color: var(--red); border-color: #e7b4a9; background: #fff; }
 .flag.allergy.solid { background: var(--red-fill); color: #fff; border-color: var(--red-fill); }
+.flag.allergy.has-other { max-width: 100%; white-space: normal; }
 .flag.unknown { color: var(--amber); border: 1px dashed #d6b46c; background: #fffaf0; }
 .flag.none { color: var(--ink-2); border-color: var(--border-2); background: #fff; }
 .flag.fasting { color: #6c4708; border-color: #e0c27f; background: repeating-linear-gradient(135deg, #fbf0d9 0 6px, #f6e6c2 6px 12px); }
@@ -511,7 +512,7 @@ p { margin: 0; }
 .label-sheet .lb-grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: var(--fs-sm); margin-top: 8px; }
 .label-sheet .lb-grid dt { color: #555; }
 .label-sheet .lb-grid dd { margin: 0; font-weight: 600; }
-.label-sheet .lb-allergy { margin-top: 10px; border: 2px solid #111; padding: 6px 8px; font-weight: 700; font-size: var(--fs-sm); border-radius: 4px; }
+.label-sheet .lb-allergy { margin-top: 10px; border: 2px solid #111; padding: 6px 8px; font-weight: 700; font-size: var(--fs-sm); border-radius: 4px; overflow-wrap: anywhere; }
 .label-sheet .lb-void { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255,255,255,0.72); }
 .label-sheet .lb-void span { transform: rotate(-12deg); border: 3px solid var(--red); color: var(--red); font-weight: 800; font-size: 20px; padding: 6px 14px; border-radius: 6px; background: #fff; text-align: center; line-height: 1.2; }
 

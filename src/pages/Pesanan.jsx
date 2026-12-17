@@ -4,7 +4,7 @@ import { Plus, Search, ShieldAlert, ShieldQuestion, MoonStar, ClipboardX, ChefHa
 import { useStore, CAN, CAN_REASON } from '../store.js';
 import { Header, GlobalFilters, useDateDeadlineContext } from '../components/Shell.jsx';
 import { OrderStatus, ProdStatus, DistStatus, Tabs, EmptyState, Sep, useSlashFocus } from '../components/ui.jsx';
-import { patientMap, filterOrders, needsReview, dietById, formById, wardById, mealById, distState, conflictSlots, isPuasaFor } from '../lib/logic.js';
+import { patientMap, filterOrders, needsReview, dietById, formById, wardById, mealById, distState, conflictSlots, isPuasaFor, otherAllergenText } from '../lib/logic.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 import { MEALS } from '../data/master.js';
 
@@ -82,7 +82,7 @@ export default function Pesanan({ onMenu }) {
   const anyWarn = rows.some((o) => {
     const p = pm[o.patientId];
     // Closed rows (cancelled / replaced) never carry warnings.
-    return !isClosed(o) && (conflictSlots(data, o, p).length > 0 || isPuasaFor(p, o.date, o.meal) || p.allergy.status === 'belum_dikaji');
+    return !isClosed(o) && (conflictSlots(data, o, p).length > 0 || isPuasaFor(p, o.date, o.meal) || p.allergy.status === 'belum_dikaji' || otherAllergenText(p.allergy));
   });
   const bulkApprove = async () => {
     const visible = new Set(selectable.map((o) => o.id));
@@ -155,6 +155,7 @@ export default function Pesanan({ onMenu }) {
                 const p = pm[o.patientId];
                 const conflict = !isClosed(o) && conflictSlots(data, o, p).length > 0;
                 const puasa = !isClosed(o) && isPuasaFor(p, o.date, o.meal);
+                const otherAllergens = !isClosed(o) && otherAllergenText(p.allergy);
                 const closed = isClosed(o);
                 return (
                   <tr key={o.id} className={`clickable${closed ? ' row-closed' : ''}${panel?.id === o.id ? ' selected' : ''}`} tabIndex={0} onClick={() => openOrder(o.id)} onKeyDown={(e) => e.key === 'Enter' && openOrder(o.id)}>
@@ -194,6 +195,7 @@ export default function Pesanan({ onMenu }) {
                           {conflict && <span className="flag allergy solid" title="Menu mengandung alergen pasien"><ShieldAlert size={13} /> Konflik alergi</span>}
                           {puasa && <span className="flag fasting" title="Puasa"><MoonStar size={13} /> Puasa</span>}
                           {!isClosed(o) && p.allergy.status === 'belum_dikaji' && <span className="flag unknown"><ShieldQuestion size={13} aria-hidden /> Alergi belum dikaji</span>}
+                          {otherAllergens && <span className="flag unknown" title={`Periksa manual: ${otherAllergens}`}><ShieldAlert size={13} aria-hidden /> Alergen tambahan</span>}
                         </div>
                       </td>
                     )}

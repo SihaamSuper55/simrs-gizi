@@ -62,4 +62,5 @@ src/
 - Porsi aktif = pesanan **disetujui** dan bukan pada rentang puasa pasien. Draf, menunggu verifikasi, dibatalkan, dan versi yang digantikan tidak dihitung.
 - Perubahan pesanan yang sudah disetujui membuat versi baru. Versi lama tetap dihitung sampai versi baru disetujui, lalu versi lama berstatus "digantikan" dan labelnya tidak berlaku. Bila produksi versi lama sudah dimulai, versi baru ditandai "perlu ditinjau ulang dapur".
 - Konflik alergi (alergen pasien ada di menu) dan puasa aktif menahan pengiriman otomatis.
+- Alergen pasien di luar daftar disimpan sebagai teks bebas dan ditampilkan pada pesanan/label. Teks bebas tidak dicocokkan otomatis dengan resep; periksa komposisi menu secara manual.
 - Stok berkurang otomatis dari resep saat porsi mulai disiapkan. Bahan yang satuan resepnya tidak dapat dikonversi ke satuan stok tidak dihitung.

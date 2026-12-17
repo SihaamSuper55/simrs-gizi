@@ -8,7 +8,7 @@ import Tray from '../components/Tray.jsx';
 import { DISHES, MEALS, DIETS, FORMS, POKOK_BY_FORM, MENU_CYCLE } from '../data/master.js';
 import {
   patientMap, filterOrders, isActivePortion, isPuasaFor, dietById, formById, wardById, mealById, componentsForOrder, menuFor, ingredientNeeds, stockMetaById, usableQty,
-  cycleIndex, estNutrition, allergensOf, allergenById, TRAY_SLOTS, conflictSlots,
+  cycleIndex, estNutrition, allergensOf, allergenById, TRAY_SLOTS, conflictSlots, otherAllergenText,
 } from '../lib/logic.js';
 import { addDays, fmtDate, fmtDay, todayStr, nowStr } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
@@ -247,6 +247,7 @@ function Rekap() {
                                 <div className="row gap4" style={{ alignItems: 'center' }}>
                                   <button className="btn ghost sm" style={{ padding: 0, minHeight: 0, fontWeight: 600 }} onClick={() => openOrder(o.id)}>{p.name}</button>
                                   {hasConflict && <span className="flag allergy solid" title="Menu mengandung alergen pasien"><ShieldAlert size={13} aria-hidden /> Konflik alergi</span>}
+                                  {otherAllergenText(p.allergy) && <span className="flag unknown" title={`Periksa manual: ${otherAllergenText(p.allergy)}`}><ShieldAlert size={13} aria-hidden /> Alergen tambahan</span>}
                                 </div>
                                 <div className="cell-sub">{subBits.map((b, i) => <Fragment key={i}>{i > 0 && <Sep />}{b}</Fragment>)}</div>
                               </td>

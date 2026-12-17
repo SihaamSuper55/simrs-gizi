@@ -1,7 +1,7 @@
 // Isi awal basis data instalasi gizi (identitas pasien fiktif).
 import { MEALS, STAFF, STOCK_ITEMS, ROLES, DISHES } from './master.js';
 import { todayStr, addDays, ts, addMinutes, dayDiff } from '../lib/date.js';
-import { conflictSlots, alternativesFor, ingredientNeeds, isActivePortion, isPuasaFor } from '../lib/logic.js';
+import { conflictSlots, alternativesFor, ingredientNeeds, isActivePortion, isPuasaFor, allergyDescription } from '../lib/logic.js';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -145,6 +145,7 @@ export function createSeed(today = todayStr()) {
       allergy: {
         status: allergy[0],
         items: allergy[1] || [],
+        other: '',
         note: allergy[0] === 'ada' ? 'Dikonfirmasi dengan pasien/keluarga saat admisi.' : '',
         by: allergy[0] === 'belum_dikaji' ? null : petugas,
         at: allergy[0] === 'belum_dikaji' ? null : ts(admitDate, '10:15'),
@@ -457,7 +458,7 @@ export function createSeed(today = todayStr()) {
   act(ts(today, '10:22'), 'Ns. Andika Pratama', 'Perawat ruangan', 'Perubahan pesanan siang diajukan: Lunak → Saring', { patientId: h.id, kind: 'diet' });
   data.patients.forEach((p) => {
     if (p.asuhan.asesmen?.tanggal) act(ts(p.asuhan.asesmen.tanggal, '11:00'), p.pj, 'Dietisien', 'Asesmen gizi dicatat', { patientId: p.id, kind: 'catatan' });
-    if (p.allergy.status === 'ada') act(p.allergy.at, p.pj, 'Dietisien', `Alergi dicatat: ${p.allergy.items.join(', ')}`, { patientId: p.id, kind: 'alergi' });
+    if (p.allergy.status === 'ada') act(p.allergy.at, p.pj, 'Dietisien', `Alergi dicatat: ${allergyDescription(p.allergy)}`, { patientId: p.id, kind: 'alergi' });
   });
   data.activity.sort((a, b) => b.ts.localeCompare(a.ts));
   data.idSeq = seq;

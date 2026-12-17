@@ -4,7 +4,7 @@ import {
   CheckCircle2, Clock, AlertTriangle, XCircle, Circle, FileEdit, Ban, RotateCcw, Truck, PackageCheck, Hourglass, PauseCircle,
   ShieldCheck, ShieldQuestion, ShieldAlert, MoonStar, X, Inbox,
 } from 'lucide-react';
-import { ORDER_STATUS, PROD_STATUS, DIST_STATUS, allergenById } from '../lib/logic.js';
+import { ORDER_STATUS, PROD_STATUS, DIST_STATUS, allergyDescription, otherAllergenText } from '../lib/logic.js';
 import { fmtTime, fmtShort, nowStr } from '../lib/date.js';
 
 const TONE_ICON = { green: CheckCircle2, amber: Clock, red: AlertTriangle, gray: Circle };
@@ -56,10 +56,16 @@ export function AllergyFlag({ allergy, conflict, size, compact }) {
         {compact ? 'Tidak ada alergi' : 'Tidak ada alergi yang diketahui'}
       </span>
     );
+  const details = allergyDescription(allergy);
+  const other = otherAllergenText(allergy);
   return (
-    <span className={clsx('flag allergy', conflict && 'solid', size === 'lg' && 'lg')} title={conflict ? 'Alergen terdapat pada menu' : undefined}>
+    <span
+      className={clsx('flag allergy', conflict && 'solid', size === 'lg' && 'lg', other && 'has-other', compact && 'compact')}
+      title={other ? `Alergen lain tidak dicocokkan otomatis dengan resep: ${other}` : conflict ? 'Alergen terdapat pada menu' : undefined}
+    >
       <ShieldAlert size={14} aria-hidden />
-      {conflict ? 'Konflik alergi' : 'Alergi'}: {allergy.items.map((a) => allergenById[a]?.name || a).join(', ')}
+      {conflict ? 'Konflik alergi' : 'Alergi'}: {details}
+      {other && <span className="xs">· perlu periksa manual</span>}
     </span>
   );
 }

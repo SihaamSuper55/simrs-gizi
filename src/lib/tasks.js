@@ -1,19 +1,20 @@
 import { MEALS, DISHES } from '../data/master.js';
-import { patientMap, filterOrders, conflictSlots, isPuasaFor, followUpStatus, allergenById, holdInfo, dietById, formById, mealById, distState, isActivePortion, ingredientNeeds, stockMetaById, stockFlags, usableQty, WHOLE_UNITS } from './logic.js';
+import { patientMap, filterOrders, conflictSlots, isPuasaFor, followUpStatus, allergenById, otherAllergenText, holdInfo, dietById, formById, mealById, distState, isActivePortion, ingredientNeeds, stockMetaById, stockFlags, usableQty, WHOLE_UNITS } from './logic.js';
 import { fmtTime, parseTs, ts, todayStr, nowStr } from './date.js';
 
 const WHOLE = WHOLE_UNITS;
 const fmtQ = (n, unit) => `${(WHOLE.includes(unit) ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString('id-ID')} ${unit}`;
 
 const ROLE_GROUPS = {
-  dietisien: ['konflik', 'perubahan', 'verifikasi', 'revisi', 'alergi', 'skrining', 'puasa', 'asupan'],
-  dapur: ['konflik', 'telat', 'bahan', 'stokExp', 'perubahan', 'proses', 'puasa', 'ditahan', 'stokMin', 'stokSoon'],
-  distribusi: ['tarik', 'ditahan', 'konflik', 'konfirmasi', 'kirim', 'puasa', 'asupan'],
-  kepala: ['konflik', 'tarik', 'telat', 'bahan', 'stokExp', 'perubahan', 'verifikasi', 'revisi', 'ditahan', 'alergi', 'skrining', 'puasa', 'asupan', 'stokMin', 'stokSoon'],
+  dietisien: ['konflik', 'alergiTambahan', 'perubahan', 'verifikasi', 'revisi', 'alergi', 'skrining', 'puasa', 'asupan'],
+  dapur: ['konflik', 'alergiTambahan', 'telat', 'bahan', 'stokExp', 'perubahan', 'proses', 'puasa', 'ditahan', 'stokMin', 'stokSoon'],
+  distribusi: ['tarik', 'ditahan', 'konflik', 'alergiTambahan', 'konfirmasi', 'kirim', 'puasa', 'asupan'],
+  kepala: ['konflik', 'alergiTambahan', 'tarik', 'telat', 'bahan', 'stokExp', 'perubahan', 'verifikasi', 'revisi', 'ditahan', 'alergi', 'skrining', 'puasa', 'asupan', 'stokMin', 'stokSoon'],
 };
 
 export const GROUP_META = {
   konflik: { title: 'Konflik alergi pada menu', tone: 'red' },
+  alergiTambahan: { title: 'Alergen tambahan perlu diperiksa', tone: 'amber' },
   perubahan: { title: 'Perubahan diet setelah produksi dimulai', tone: 'red' },
   verifikasi: { title: 'Pesanan diet baru menunggu verifikasi', tone: 'amber' },
   revisi: { title: 'Pesanan dikembalikan untuk revisi', tone: 'amber' },
@@ -44,10 +45,20 @@ export function buildTasks(data, filters, role) {
     const p = pm[o.patientId];
     if (o.status === 'disetujui' && o.dist !== 'diterima') {
       const slots = conflictSlots(data, o, p);
+      const otherAllergens = otherAllergenText(p.allergy);
       if (slots.length && !isPuasaFor(p, o.date, o.meal)) {
         groups.konflik.push({
           key: `k-${o.id}`, target: { type: 'order', id: o.id }, patient: p,
           title: p.name, sub: `${mealL(o.meal)} · ${slots.map((s) => `${DISHES[s.dish].name} mengandung ${s.allergens.map((a) => allergenById[a].name.toLowerCase()).join(', ')}`).join('; ')}`,
+        });
+      }
+      if (otherAllergens) {
+        groups.alergiTambahan.push({
+          key: `ao-${o.id}`,
+          target: { type: 'order', id: o.id },
+          patient: p,
+          title: p.name,
+          sub: `${mealL(o.meal)} · ${otherAllergens} · periksa komposisi menu secara manual`,
         });
       }
       if (o.kitchenReview) {

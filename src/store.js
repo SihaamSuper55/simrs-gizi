@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { ROLES, MEALS } from './data/master.js';
 import { todayStr, nowStr, fmtTime } from './lib/date.js';
-import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor, WHOLE_UNITS } from './lib/logic.js';
+import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor, WHOLE_UNITS, allergyDescription } from './lib/logic.js';
 import { loadOnlineData, persistOnlineDataChanges } from './lib/onlineData.js';
 import { expiredStockBatches, planBatchConsumption, sumStockBatches } from './lib/stockBatches.js';
 
@@ -133,12 +133,19 @@ export const useStore = create((set, get) => {
             const labels = { skrining: 'Hasil skrining', asesmen: 'Asesmen gizi', diagnosis: 'Diagnosis gizi', intervensi: 'Rencana intervensi', monev: 'Monitoring & evaluasi' };
             log(d, `${labels[section]} diperbarui`, { patientId: pid, kind: 'catatan' });
           }),
-        setAllergy: (pid, { status, items, note }) =>
+        setAllergy: (pid, { status, items, other, note }) =>
           mutate((d) => {
             const p = findP(d, pid);
-            p.allergy = { status, items: status === 'ada' ? items : [], note, by: me().user, at: nowStr() };
+            p.allergy = {
+              status,
+              items: status === 'ada' ? items : [],
+              other: status === 'ada' ? String(other || '').trim() : '',
+              note,
+              by: me().user,
+              at: nowStr(),
+            };
             p.updatedAt = nowStr();
-            const txt = status === 'ada' ? `Alergi dicatat: ${items.join(', ')}` : status === 'tidak_ada' ? 'Dikaji: tidak ada alergi yang diketahui' : 'Status alergi diubah: belum dikaji';
+            const txt = status === 'ada' ? `Alergi dicatat: ${allergyDescription(p.allergy)}` : status === 'tidak_ada' ? 'Dikaji: tidak ada alergi yang diketahui' : 'Status alergi diubah: belum dikaji';
             log(d, txt, { patientId: pid, kind: 'alergi' });
           }),
         setPuasa: (pid, puasa) =>

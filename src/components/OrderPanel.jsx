@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { X, Repeat2, ShieldAlert, MoonStar, ChefHat, History as HistoryIcon, Printer, PauseCircle, Utensils } from 'lucide-react';
+import { X, Repeat2, ShieldAlert, MoonStar, ChefHat, History as HistoryIcon, Printer, PauseCircle, Utensils, Info } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
 import { Drawer, OrderStatus, ProdStatus, DistStatus, AllergyFlag, PuasaFlag, Kv, ConfirmDialog, Modal, Field, Sep } from './ui.jsx';
 import { DISHES } from '../data/master.js';
 import {
-  dietById, formById, wardById, mealById, componentsForOrder, conflictSlots, isPuasaFor, distState, holdInfo, estNutrition, TRAY_SLOTS, allergenById, intakeAvg,
+  dietById, formById, wardById, mealById, componentsForOrder, conflictSlots, isPuasaFor, distState, holdInfo, estNutrition, TRAY_SLOTS, allergenById, intakeAvg, otherAllergenText,
 } from '../lib/logic.js';
 import { fmtDate, fmtTs, todayStr } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
@@ -36,6 +36,7 @@ export default function OrderPanel() {
   const hold = holdInfo(data, o, p);
   const old = o.replacesId ? data.orders.find((x) => x.id === o.replacesId) : null;
   const next = o.replacedById ? data.orders.find((x) => x.id === o.replacedById) : null;
+  const otherAllergens = otherAllergenText(p.allergy);
   const nut = estNutrition(comps);
   const can = (k) => CAN[k].includes(role);
   const isPast = o.date < todayStr();
@@ -82,6 +83,15 @@ export default function OrderPanel() {
 
         {/* Peringatan */}
         <div className="col gap12 mt12 panel-warnings">
+          {otherAllergens && o.status === 'disetujui' && o.dist !== 'diterima' && (
+            <div className="callout amber">
+              <Info size={16} />
+              <div>
+                <div className="callout-t">Alergen tambahan perlu diperiksa manual</div>
+                {otherAllergens}. Teks bebas belum dicocokkan otomatis dengan resep menu; konfirmasikan komposisi sebelum makanan disiapkan atau dikirim.
+              </div>
+            </div>
+          )}
           {old && (
             // Amber while this change is still pending (old version still counts); grey once settled.
             <div className={`callout ${['menunggu', 'revisi', 'draf'].includes(o.status) ? 'amber' : 'gray'}`}>

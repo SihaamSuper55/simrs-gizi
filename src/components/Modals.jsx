@@ -4,7 +4,7 @@ import { ShieldAlert, CheckCircle2, Printer, Download, UserCheck, AlertTriangle 
 import { useStore } from '../store.js';
 import { Modal, Field, AllergyFlag, PuasaFlag, Kv, Sep } from './ui.jsx';
 import { DISHES, HOSPITAL, INTAKE_LEVELS, STAFF } from '../data/master.js';
-import { componentsForOrder, conflictSlots, alternativesFor, allergenById, dietById, formById, wardById, mealById, TRAY_SLOTS } from '../lib/logic.js';
+import { componentsForOrder, conflictSlots, alternativesFor, allergenById, allergyDescription, otherAllergenText, dietById, formById, wardById, mealById, TRAY_SLOTS } from '../lib/logic.js';
 import { fmtDate, fmtTs, age, todayStr } from '../lib/date.js';
 import { saveFile } from '../lib/export.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
@@ -38,6 +38,7 @@ function Ident({ o, p }) {
 function ResolveModal({ o, p, data, onClose }) {
   const resolve = useStore((s) => s.resolveAllergy);
   const slots = conflictSlots(data, o, p);
+  const other = otherAllergenText(p.allergy);
   const [choice, setChoice] = useState(() => Object.fromEntries(slots.map((s) => [s.slot, alternativesFor(s.slot, p.allergy.items)[0]?.id || 'none'])));
   const submit = async () => {
     const result = await runOnlineAction(
@@ -50,8 +51,14 @@ function ResolveModal({ o, p, data, onClose }) {
     <Modal title="Tentukan komponen pengganti" onClose={onClose} footer={slots.length === 0 ? <button className="btn" onClick={onClose}>Tutup</button> : <><button className="btn" onClick={onClose}>Batal</button><button className="btn primary" onClick={submit}>Simpan pengganti</button></>}>
       <Ident o={o} p={p} />
       <div className="mt12"><AllergyFlag allergy={p.allergy} conflict={slots.length > 0} /></div>
+      {other && (
+        <div className="callout amber mt8">
+          <AlertTriangle size={15} />
+          <div><b>Alergen tambahan perlu diperiksa manual:</b> {other}. Teks bebas tidak dicocokkan otomatis dengan resep.</div>
+        </div>
+      )}
       <div className="col gap12 mt16">
-        {slots.length === 0 && <div className="callout green"><CheckCircle2 size={16} />Tidak ada konflik alergi pada pesanan ini.</div>}
+        {slots.length === 0 && !other && <div className="callout green"><CheckCircle2 size={16} />Tidak ada konflik alergi pada pesanan ini.</div>}
         {slots.map((s) => (
           <Field key={s.slot} label={`${TRAY_SLOTS.find((t) => t.key === s.slot).label}: ${DISHES[s.dish].name}`} htmlFor={`rs-${s.slot}`} hint={`Mengandung ${s.allergens.map((a) => allergenById[a].name.toLowerCase()).join(', ')}`}>
             <select id={`rs-${s.slot}`} className="select" value={choice[s.slot]} onChange={(e) => setChoice({ ...choice, [s.slot]: e.target.value })}>
@@ -63,7 +70,7 @@ function ResolveModal({ o, p, data, onClose }) {
           </Field>
         ))}
       </div>
-      <p className="xs muted mt12">Pilihan hanya menampilkan hidangan yang tidak mengandung alergen pasien menurut data resep. Jika produksi sudah dimulai, dapur akan diminta meninjau ulang.</p>
+      <p className="xs muted mt12">Pilihan hanya menampilkan hidangan yang tidak mengandung alergen terpilih menurut data resep. {other ? 'Alergen tambahan perlu diperiksa manual.' : ''} Jika produksi sudah dimulai, dapur akan diminta meninjau ulang.</p>
     </Modal>
   );
 }
@@ -178,7 +185,7 @@ function IntakeModal({ o, p, data, onClose }) {
 
 export function FoodLabel({ o, p }) {
   const invalid = o.status === 'diganti' || o.status === 'dibatalkan' || o.labelValid === false;
-  const allergyText = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
+  const allergyText = p.allergy.status === 'ada' ? `ALERGI: ${allergyDescription(p.allergy).toUpperCase()}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
   return (
     <div className="label-sheet">
       <div className="lb-top">
@@ -203,7 +210,7 @@ export function FoodLabel({ o, p }) {
 
 function labelHtml(o, p) {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const allergy = p.allergy.status === 'ada' ? `ALERGI: ${p.allergy.items.map((a) => allergenById[a].name.toUpperCase()).join(', ')}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
+  const allergy = p.allergy.status === 'ada' ? `ALERGI: ${allergyDescription(p.allergy).toUpperCase()}` : p.allergy.status === 'belum_dikaji' ? 'ALERGI BELUM DIKAJI, KONFIRMASI DULU' : 'Tidak ada alergi yang diketahui';
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Label ${esc(o.id)}</title><style>body{font:13px Arial,sans-serif;margin:0;padding:8mm}.l{width:90mm;border:1.5px solid #000;border-radius:3mm;padding:4mm}.t{display:flex;justify-content:space-between;font-size:10px;border-bottom:1px dashed #888;padding-bottom:2mm}.n{font-size:17px;font-weight:700;margin:2mm 0}table td{padding:.5mm 3mm .5mm 0}.a{border:2px solid #000;padding:1.5mm;font-weight:700;margin-top:2mm}</style></head><body onload="window.print()"><div class="l"><div class="t"><span><b>${esc(HOSPITAL.name)}</b><br>${esc(HOSPITAL.unit)}</span><span style="text-align:right">${esc(o.id)} (v${o.version})<br>${esc(fmtDate(o.date))}, ${esc(mealById[o.meal].label.toUpperCase())}</span></div><div class="n">${esc(p.name)}</div><table><tr><td>No. RM</td><td><b>${esc(p.rm)}</b></td></tr><tr><td>Tgl lahir</td><td><b>${esc(fmtDate(p.birth))}</b></td></tr><tr><td>Bangsal / TT</td><td><b>${esc(wardById[p.wardId].name)} / ${esc(p.bed)}</b></td></tr><tr><td>Diet</td><td><b>${esc(dietById[o.dietId].name)}</b></td></tr><tr><td>Bentuk</td><td><b>${esc(formById[o.formId].name)}</b></td></tr></table><div class="a">${esc(allergy)}</div></div></body></html>`;
 }
 
