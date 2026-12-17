@@ -53,6 +53,7 @@ export default function Pengaturan({ onMenu }) {
         supabase.from('patients').select('id', { count: 'exact', head: true }),
         supabase.from('orders').select('id', { count: 'exact', head: true }),
         supabase.from('stock_items').select('id', { count: 'exact', head: true }),
+        supabase.from('stock_batches').select('id', { count: 'exact', head: true }),
       ]);
       const failed = results.find((result) => result.error);
       if (failed) throw new Error(failed.error.message);
@@ -63,6 +64,7 @@ export default function Pengaturan({ onMenu }) {
           patients: results[0].count ?? 0,
           orders: results[1].count ?? 0,
           stock: results[2].count ?? 0,
+          batches: results[3].count ?? 0,
         },
         error: '',
         at: new Date(),
@@ -216,6 +218,7 @@ export default function Pengaturan({ onMenu }) {
                       <div className="db-count"><span>Pasien</span><strong>{database.counts.patients}</strong></div>
                       <div className="db-count"><span>Pesanan (semua versi)</span><strong>{database.counts.orders}</strong></div>
                       <div className="db-count"><span>Bahan</span><strong>{database.counts.stock}</strong></div>
+                      <div className="db-count"><span>Batch stok</span><strong>{database.counts.batches}</strong></div>
                     </div>
                   </div>
                 )}

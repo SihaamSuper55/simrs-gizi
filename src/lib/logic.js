@@ -1,6 +1,7 @@
 // Aturan operasional turunan. Semua angka di aplikasi berasal dari fungsi-fungsi ini.
 import { DISHES, MENU_CYCLE, POKOK_BY_FORM, MEALS, WARDS, DIETS, FORMS, ALLERGENS, STOCK_ITEMS } from '../data/master.js';
 import { dayDiff, ts, parseTs } from './date.js';
+import { usableStockQty } from './stockBatches.js';
 
 export const mealById = Object.fromEntries(MEALS.map((m) => [m.id, m]));
 export const wardById = Object.fromEntries(WARDS.map((w) => [w.id, w]));
@@ -217,12 +218,9 @@ export function ingredientNeeds(data, orders) {
 }
 
 export function stockStatus(item, today) {
-  const daysToExp = item.exp ? dayDiff(today, item.exp) : 999;
-  if (item.qty <= 0) return { id: 'habis', label: 'Habis', tone: 'red' };
-  if (daysToExp < 0) return { id: 'kedaluwarsa', label: 'Kedaluwarsa', tone: 'red' };
-  if (item.qty < item.min) return { id: 'menipis', label: 'Di bawah minimum', tone: 'amber' };
-  if (daysToExp <= 3) return { id: 'segera', label: `Kedaluwarsa ${daysToExp === 0 ? 'hari ini' : `${daysToExp} hari lagi`}`, tone: 'amber' };
-  return { id: 'aman', label: 'Tersedia', tone: 'green' };
+  return stockFlags(item, today).flags.reduce((mostUrgent, flag) =>
+    STOCK_RANK[flag.id] < STOCK_RANK[mostUrgent.id] ? flag : mostUrgent,
+  );
 }
 
 // System rules shown on Pengaturan; change them here only.
@@ -233,22 +231,33 @@ export const REPORT_MAX_DAYS = 31; // longest custom period on Laporan
 // Expiry and minimum are checked separately so one item can carry both labels.
 const STOCK_RANK = { kedaluwarsa: 0, habis: 1, menipis: 2, segera: 3, aman: 4 };
 export function stockFlags(s, today) {
-  const days = s.exp ? dayDiff(today, s.exp) : null;
+  const batches = Array.isArray(s.batches) ? s.batches : [{ qty: s.qty, exp: s.exp }];
+  const activeBatches = batches.filter((batch) => Number(batch.qty) > 0);
+  const expiring = activeBatches
+    .filter((batch) => batch.exp)
+    .map((batch) => ({ batch, days: dayDiff(today, batch.exp) }));
+  const expired = expiring.filter(({ days: value }) => value < 0);
+  const soon = expiring.filter(({ days: value }) => value >= 0 && value <= STOCK_SOON_DAYS);
+  const expiredCount = expired.length;
+  const soonCount = soon.length;
+  const expiredDays = expired.length ? Math.max(...expired.map(({ days: value }) => value)) : null;
+  const soonDays = soon.length ? Math.min(...soon.map(({ days: value }) => value)) : null;
+  const usableQty = usableStockQty(batches, today);
   const flags = [];
   if (s.qty <= 0) flags.push({ id: 'habis', label: 'Habis', tone: 'red' });
   else {
-    if (days !== null && days < 0) flags.push({ id: 'kedaluwarsa', label: 'Kedaluwarsa', tone: 'red' });
-    else if (days !== null && days <= STOCK_SOON_DAYS) flags.push({ id: 'segera', label: 'Segera kedaluwarsa', tone: 'amber' });
-    if (s.qty < s.min) flags.push({ id: 'menipis', label: 'Di bawah minimum', tone: 'amber' });
+    if (expiredCount) flags.push({ id: 'kedaluwarsa', label: `Kedaluwarsa · ${expiredCount} batch`, tone: 'red' });
+    if (soonCount) flags.push({ id: 'segera', label: `Segera kedaluwarsa · ${soonCount} batch`, tone: 'amber' });
+    if (usableQty < s.min) flags.push({ id: 'menipis', label: 'Di bawah minimum', tone: 'amber' });
   }
   if (!flags.length) flags.push({ id: 'aman', label: 'Tersedia', tone: 'green' });
   const rank = Math.min(...flags.map((f) => STOCK_RANK[f.id]));
-  return { flags, rank, days, has: (id) => flags.some((f) => f.id === id) };
+  return { flags, rank, expiredDays, soonDays, expiredCount, soonCount, has: (id) => flags.some((f) => f.id === id) };
 }
 
 /** Stock that may be cooked on `onDate`: expired stock counts as zero. */
 export function usableQty(s, onDate) {
-  return s.exp && dayDiff(onDate, s.exp) < 0 ? 0 : s.qty;
+  return usableStockQty(Array.isArray(s.batches) ? s.batches : [{ qty: s.qty, exp: s.exp }], onDate);
 }
 
 export function estNutrition(components) {

@@ -430,6 +430,20 @@ export function createSeed(today = todayStr()) {
     });
     if (minBal < 0) s.qty = Math.round((s.qty - minBal) * 100) / 100 + (['telur', 'wortel', 'sapi'].includes(s.id) ? 0 : s.min);
   });
+  data.stock = data.stock.map((s) => {
+    const { batch, exp, ...item } = s;
+    return {
+      ...item,
+      batches: [{
+        id: `LOT-OPEN-${s.id}`,
+        itemId: s.id,
+        batch,
+        exp,
+        qty: s.qty,
+        receivedAt: ts(today, '05:00'),
+      }],
+    };
+  });
 
   // ---------- Riwayat aktivitas ----------
   const act = (tsv, by, role, text, extra = {}) => data.activity.push({ id: id('ACT'), ts: tsv, by, role, text, ...extra });

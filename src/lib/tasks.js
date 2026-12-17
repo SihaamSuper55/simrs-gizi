@@ -111,11 +111,11 @@ export function buildTasks(data, filters, role) {
     const st = stockFlags(s, today);
     const base = { patient: null, title: s.name };
     if (st.has('kedaluwarsa'))
-      groups.stokExp.push({ ...base, key: `se-${s.id}`, target: { type: 'stok', focus: 'kedaluwarsa' }, sub: `${s.cat} · ${fmtQ(s.qty, s.unit)} · lewat ${-st.days} hari` });
+      groups.stokExp.push({ ...base, key: `se-${s.id}`, target: { type: 'stok', focus: 'kedaluwarsa' }, sub: `${s.cat} · ${st.expiredCount} batch · lewat ${-st.expiredDays} hari` });
     if (st.has('menipis') || st.has('habis'))
-      groups.stokMin.push({ ...base, key: `sm-${s.id}`, target: { type: 'stok', focus: 'menipis' }, sub: st.has('habis') ? `${s.cat} · habis · minimum ${fmtQ(s.min, s.unit)}` : `${fmtQ(s.qty, s.unit)} dari minimum ${fmtQ(s.min, s.unit)}` });
+      groups.stokMin.push({ ...base, key: `sm-${s.id}`, target: { type: 'stok', focus: 'menipis' }, sub: st.has('habis') ? `${s.cat} · habis · minimum ${fmtQ(s.min, s.unit)}` : `${fmtQ(usableQty(s, today), s.unit)} dapat digunakan dari minimum ${fmtQ(s.min, s.unit)}` });
     if (st.has('segera'))
-      groups.stokSoon.push({ ...base, key: `ss-${s.id}`, target: { type: 'stok', focus: 'segera' }, sub: `${s.cat} · ${fmtQ(s.qty, s.unit)} · ${st.days === 0 ? 'kedaluwarsa hari ini' : `${st.days} hari lagi`}` });
+      groups.stokSoon.push({ ...base, key: `ss-${s.id}`, target: { type: 'stok', focus: 'segera' }, sub: `${s.cat} · ${st.soonCount} batch · ${st.soonDays === 0 ? 'kedaluwarsa hari ini' : `${st.soonDays} hari lagi`}` });
   });
 
   // Ingredients short for portions not started yet on the selected date (all wards).

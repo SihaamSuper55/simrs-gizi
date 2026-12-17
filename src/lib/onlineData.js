@@ -27,13 +27,27 @@ export async function loadOnlineData() {
     throw new Error('Online seed metadata is missing. Run the seed importer again while signed in.');
   }
 
-  const [patients, orders, stock, stockLog, activity] = await Promise.all([
+  const [patients, orders, stockRows, stockBatches, stockLog, activity] = await Promise.all([
     loadRecords('patients'),
     loadRecords('orders'),
     loadRecords('stock_items'),
+    loadRecords('stock_batches'),
     loadRecords('stock_logs'),
     loadRecords('activity'),
   ]);
+  const batchesByItem = new Map();
+  stockBatches.forEach((batch) => {
+    if (!batchesByItem.has(batch.itemId)) batchesByItem.set(batch.itemId, []);
+    batchesByItem.get(batch.itemId).push(batch);
+  });
+  const stock = stockRows.map((item) => {
+    const batches = batchesByItem.get(item.id) || [];
+    return {
+      ...item,
+      batches,
+      qty: batches.reduce((total, batch) => total + Number(batch.qty || 0), 0),
+    };
+  });
 
   return {
     seedDate: appState.state.seedDate,
@@ -67,10 +81,20 @@ export async function persistOnlineDataChanges(previous, next) {
     id: patient.id,
     record: patient,
   }));
-  const stockItems = changedRecords(previous.stock, next.stock).map((item) => ({
-    id: item.id,
-    quantity: item.qty,
-    record: item,
+  const stockItems = changedRecords(previous.stock, next.stock).map((item) => {
+    const { batches, ...record } = item;
+    return { id: item.id, quantity: item.qty, record };
+  });
+  const previousBatches = previous.stock.flatMap((item) => item.batches || []);
+  const nextBatches = next.stock.flatMap((item) => item.batches || []);
+  const stockBatches = changedRecords(previousBatches, nextBatches).map((batch) => ({
+    id: batch.id,
+    item_id: batch.itemId,
+    batch_number: batch.batch,
+    expires_on: batch.exp || null,
+    quantity: batch.qty,
+    received_at: batch.receivedAt || null,
+    record: batch,
   }));
   const orders = changedRecords(previous.orders, next.orders).map((order) => ({
     id: order.id,
@@ -86,6 +110,7 @@ export async function persistOnlineDataChanges(previous, next) {
     occurred_at: entry.ts,
     movement_type: entry.type,
     quantity: entry.qty,
+    batch_id: entry.batchId || null,
     record: entry,
   }));
   const activity = changedRecords(previous.activity, next.activity).map((entry) => ({
@@ -99,6 +124,7 @@ export async function persistOnlineDataChanges(previous, next) {
   const { error } = await supabase.rpc('apply_app_data_changes', {
     p_patients: patients,
     p_stock_items: stockItems,
+    p_stock_batches: stockBatches,
     p_orders: orders,
     p_stock_logs: stockLogs,
     p_activity: activity,

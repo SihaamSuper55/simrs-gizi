@@ -39,7 +39,22 @@ export async function importSeedToSupabase(seedDate) {
   );
   counts.stock_items = await upsertRows(
     'stock_items',
-    seed.stock.map((item) => ({ id: item.id, quantity: item.qty, record: item })),
+    seed.stock.map((item) => {
+      const { batches, ...record } = item;
+      return { id: item.id, quantity: item.qty, record };
+    }),
+  );
+  counts.stock_batches = await upsertRows(
+    'stock_batches',
+    seed.stock.flatMap((item) => item.batches.map((batch) => ({
+      id: batch.id,
+      item_id: batch.itemId,
+      batch_number: batch.batch,
+      expires_on: batch.exp,
+      quantity: batch.qty,
+      received_at: batch.receivedAt,
+      record: batch,
+    }))),
   );
   counts.orders = await upsertRows(
     'orders',

@@ -90,8 +90,11 @@ function Rekap() {
     const result = await runOnlineAction(() => setProduction(list.map((o) => o.id), to));
     if (!result.ok) return;
     const r = result.value;
+    if (r?.short?.length) {
+      toast.error(`Stok bahan tidak mencukupi: ${r.short.join(', ')}`);
+      return;
+    }
     toast.success(`${list.length} porsi ${label}${r?.moved ? '; stok bahan dikurangi sesuai resep' : ''}`);
-    if (r?.short?.length) toast.warning(`Stok tidak mencukupi: ${r.short.join(', ')}`);
   };
 
   const needsAll = ingredientNeeds(data, active);

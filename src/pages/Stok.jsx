@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Search, ArrowDownToLine, ArrowUpFromLine, History, PackageSearch, AlertTriangle } from 'lucide-react';
+import { Search, ArrowDownToLine, ArrowUpFromLine, History, PackageSearch } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
 import { Header } from '../components/Shell.jsx';
 import { Pill, Modal, Field, Segmented, EmptyState, useDirtyGuard, Sep, useSlashFocus } from '../components/ui.jsx';
 import { fmtDate, fmtTs, todayStr, dayDiff } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
-import { stockFlags, WHOLE_UNITS } from '../lib/logic.js';
+import { stockFlags, STOCK_SOON_DAYS, WHOLE_UNITS } from '../lib/logic.js';
+import { sortStockBatches } from '../lib/stockBatches.js';
 
 const WHOLE = WHOLE_UNITS;
 const fmtN = (n, unit) => (WHOLE.includes(unit) ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString('id-ID');
@@ -16,7 +17,7 @@ function relExp(days) {
   if (days === null) return null;
   if (days < 0) return { text: `lewat ${-days} hari`, cls: 'red' };
   if (days === 0) return { text: 'hari ini', cls: 'red' };
-  if (days <= 3) return { text: `${days} hari lagi`, cls: 'amber' };
+  if (days <= STOCK_SOON_DAYS) return { text: `${days} hari lagi`, cls: 'amber' };
   if (days <= 7) return { text: `${days} hari lagi`, cls: 'muted' };
   return null;
 }
@@ -52,13 +53,13 @@ export default function Stok({ onMenu }) {
         .sort((a, b) => a.st.rank - b.st.rank || a.s.name.localeCompare(b.s.name, 'id')),
     [data.stock, today],
   );
-  const nExp = all.filter(({ st }) => st.has('kedaluwarsa')).length;
-  const nSoon = all.filter(({ st }) => st.has('segera')).length;
+  const nExp = all.reduce((count, { st }) => count + st.expiredCount, 0);
+  const nSoon = all.reduce((count, { st }) => count + st.soonCount, 0);
   const nLow = all.filter(({ st }) => st.has('menipis') || st.has('habis')).length;
 
   const rows = all.filter(({ s, st }) => {
     const term = q.trim().toLowerCase();
-    if (term && !s.name.toLowerCase().includes(term) && !String(s.batch || '').toLowerCase().includes(term)) return false;
+    if (term && !s.name.toLowerCase().includes(term) && !s.batches.some((batch) => batch.batch.toLowerCase().includes(term))) return false;
     if (cat !== 'semua' && s.cat !== cat) return false;
     if (f === 'kedaluwarsa') return st.has('kedaluwarsa');
     if (f === 'segera') return st.has('segera');
@@ -71,7 +72,7 @@ export default function Stok({ onMenu }) {
     <>
       <Header
         title="Stok Bahan"
-        context={`${data.stock.length} bahan · ${nExp} kedaluwarsa · ${nSoon} segera kedaluwarsa · ${nLow} di bawah minimum`}
+        context={`${data.stock.length} bahan · ${nExp} batch kedaluwarsa · ${nSoon} segera kedaluwarsa · ${nLow} di bawah minimum`}
         onMenu={onMenu}
       />
       <div className="content stock-page">
@@ -103,9 +104,9 @@ export default function Stok({ onMenu }) {
               <thead>
                 <tr>
                   <th>Bahan</th>
-                  <th className="r">Tersedia</th>
+                  <th className="r">Saldo total</th>
                   <th className="r">Minimum</th>
-                  <th>Batch</th>
+                  <th>Batch / saldo</th>
                   <th>Kedaluwarsa</th>
                   <th>Status</th>
                   <th>Tindakan</th>
@@ -113,7 +114,6 @@ export default function Stok({ onMenu }) {
               </thead>
               <tbody>
                 {rows.map(({ s, st }) => {
-                  const rel = relExp(st.days);
                   return (
                     <tr key={s.id}>
                       <td className="cell-name">
@@ -122,10 +122,30 @@ export default function Stok({ onMenu }) {
                       </td>
                       <td className="r strong nowrap">{fmtQ(s.qty, s.unit)}</td>
                       <td className="r muted nowrap">{fmtQ(s.min, s.unit)}</td>
-                      <td className="small num nowrap">{s.batch}</td>
-                      <td className="nowrap small">
-                        {fmtDate(s.exp)}
-                        {rel && <div className={`xs rel-${rel.cls}`}>{rel.text}</div>}
+                      <td className="small">
+                        <div className="stock-batch-list">
+                          {sortStockBatches(s.batches).map((batch) => (
+                            <div key={batch.id} className="stock-batch-entry">
+                              <span className="num">{batch.batch}</span>
+                              <span className="muted">{fmtQ(batch.qty, s.unit)}</span>
+                              <span className="xs muted">{batch.receivedAt ? `Diterima ${fmtDate(batch.receivedAt.slice(0, 10))}` : 'Tanggal terima tidak diketahui'}</span>
+                            </div>
+                          ))}
+                          {s.batches.length === 0 && <span className="muted">Belum ada batch</span>}
+                        </div>
+                      </td>
+                      <td className="small">
+                        <div className="stock-batch-list">
+                          {sortStockBatches(s.batches).map((batch) => {
+                            const rel = batch.exp ? relExp(dayDiff(today, batch.exp)) : null;
+                            return (
+                              <div key={batch.id} className="stock-batch-entry">
+                                <span className="nowrap">{batch.exp ? fmtDate(batch.exp) : '—'}</span>
+                                {rel && <span className={`xs rel-${rel.cls}`}>{rel.text}</span>}
+                              </div>
+                            );
+                          })}
+                        </div>
                       </td>
                       <td>
                         <div className="stock-flags">
@@ -167,36 +187,31 @@ const OUT_REASONS = ['Dibuang (kedaluwarsa)', 'Rusak', 'Retur'];
 function MoveModal({ type, item, onClose }) {
   const move = useStore((s) => s.stockMove);
   const today = todayStr();
-  const expiredOld = type === 'masuk' && item.qty > 0 && item.exp && dayDiff(today, item.exp) < 0;
-  const init = { qty: '', note: type === 'masuk' ? 'Penerimaan rekanan' : '', batch: '', exp: '', discard: true };
+  const batches = sortStockBatches(item.batches);
+  const init = { qty: '', note: type === 'masuk' ? 'Penerimaan rekanan' : '', batch: '', exp: '', batchId: '' };
   const [v, setV] = useState(init);
   const [errors, setErrors] = useState({});
+  const selectedBatch = batches.find((batch) => batch.id === v.batchId);
+  const selectedExpired = selectedBatch?.exp && dayDiff(today, selectedBatch.exp) < 0;
   const [guard, dialog] = useDirtyGuard(JSON.stringify(v) !== JSON.stringify(init));
   const submit = async () => {
     const e = {};
     const q = Number(String(v.qty).replace(',', '.'));
     if (!v.qty || Number.isNaN(q) || q <= 0) e.qty = 'Isi jumlah lebih dari 0.';
     else if (WHOLE.includes(item.unit) && !Number.isInteger(q)) e.qty = `Satuan ${item.unit} harus bilangan bulat.`;
-    else if (type === 'keluar' && q > item.qty) e.qty = `Melebihi stok tersedia (${fmtQ(item.qty, item.unit)}).`;
+    else if (type === 'keluar' && !selectedBatch) e.batchId = 'Pilih batch yang akan dikurangi.';
+    else if (type === 'keluar' && q > selectedBatch.qty) e.qty = `Melebihi saldo batch (${fmtQ(selectedBatch.qty, item.unit)}).`;
     if (!v.note.trim()) e.note = 'Isi keterangan.';
     if (type === 'masuk' && !v.batch.trim()) e.batch = 'Isi nomor batch.';
     if (type === 'masuk' && !v.exp) e.exp = 'Isi tanggal kedaluwarsa.';
     else if (type === 'masuk' && v.exp < today) e.exp = 'Tanggal kedaluwarsa tidak boleh lewat.';
     setErrors(e);
     if (Object.keys(e).length) return;
-    const discard = expiredOld && v.discard;
-    const oldQty = item.qty;
     const result = await runOnlineAction(
-      async () => {
-        // Write off the expired stock first so it does not take on the new batch's date.
-        if (discard) await move(item.id, { type: 'keluar', qty: oldQty, note: 'Dibuang (kedaluwarsa)', batch: item.batch });
-        return move(item.id, { type, qty: q, note: v.note.trim(), batch: v.batch.trim(), exp: v.exp });
-      },
+      () => move(item.id, { type, qty: q, note: v.note.trim(), batch: v.batch.trim(), exp: v.exp, batchId: v.batchId }),
       () =>
         toast.success(
-          discard
-            ? `${fmtQ(oldQty, item.unit)} ${item.name} kedaluwarsa dibuang, ${fmtQ(q, item.unit)} baru masuk`
-            : `Stok ${item.name} ${type === 'masuk' ? 'bertambah' : 'berkurang'} ${fmtQ(q, item.unit)}`,
+          `Stok ${item.name} ${type === 'masuk' ? 'bertambah' : 'berkurang'} ${fmtQ(q, item.unit)}${type === 'keluar' ? ` dari batch ${selectedBatch.batch}` : ''}`,
         ),
     );
     if (result.ok) onClose();
@@ -206,20 +221,26 @@ function MoveModal({ type, item, onClose }) {
     <>
       <Modal
         title={type === 'masuk' ? 'Catat bahan masuk' : 'Catat bahan keluar'}
-        sub={`${item.name} · tersedia ${fmtQ(item.qty, item.unit)}`}
+        sub={type === 'masuk' ? `${item.name} · saldo total ${fmtQ(item.qty, item.unit)}` : `${item.name} · batch ${selectedBatch?.batch || 'belum dipilih'} · tersedia ${fmtQ(selectedBatch?.qty || 0, item.unit)}`}
         size="narrow"
         onClose={() => guard(onClose)}
         footer={<><button className="btn" onClick={() => guard(onClose)}>Batal</button><button className="btn primary" onClick={submit}>Simpan</button></>}
       >
         <div className="col gap12">
-          {expiredOld && (
-            <div className="stock-warn">
-              <div className="row gap6"><AlertTriangle size={14} aria-hidden /> Stok lama {fmtQ(item.qty, item.unit)} (batch {item.batch}) sudah kedaluwarsa.</div>
-              <label className="row gap6 mt4">
-                <input type="checkbox" checked={v.discard} onChange={(e) => setV({ ...v, discard: e.target.checked })} />
-                Buang stok lama dulu
-              </label>
-            </div>
+          {type === 'keluar' && selectedExpired && (
+            <div className="stock-warn">Batch ini sudah kedaluwarsa. Catat sebagai dibuang atau retur, bukan pemakaian.</div>
+          )}
+          {type === 'keluar' && (
+            <Field label="Batch yang dikurangi" required error={errors.batchId} htmlFor="mv-batch">
+              <select id="mv-batch" className={`select ${errors.batchId ? 'invalid' : ''}`} value={v.batchId} onChange={(e) => setV({ ...v, batchId: e.target.value })}>
+                <option value="">Pilih batch</option>
+                {batches.filter((batch) => batch.qty > 0).map((batch) => (
+                  <option key={batch.id} value={batch.id}>
+                    {batch.batch} · {fmtQ(batch.qty, item.unit)} · {batch.exp ? fmtDate(batch.exp) : 'tanpa kedaluwarsa'} · {batch.receivedAt ? fmtDate(batch.receivedAt.slice(0, 10)) : 'saldo awal'}
+                  </option>
+                ))}
+              </select>
+            </Field>
           )}
           <Field label="Jumlah" required error={errors.qty} htmlFor="mv-q">
             <div className="row gap6">
@@ -227,8 +248,8 @@ function MoveModal({ type, item, onClose }) {
                 <input id="mv-q" inputMode="decimal" className={`input num ${errors.qty ? 'invalid' : ''}`} value={v.qty} onChange={set('qty')} />
                 <span>{item.unit}</span>
               </div>
-              {type === 'keluar' && item.qty > 0 && (
-                <button type="button" className="btn" onClick={() => setV({ ...v, qty: String(item.qty).replace('.', ',') })}>Semua ({fmtQ(item.qty, item.unit)})</button>
+              {type === 'keluar' && selectedBatch?.qty > 0 && (
+                <button type="button" className="btn" onClick={() => setV({ ...v, qty: String(selectedBatch.qty).replace('.', ',') })}>Semua ({fmtQ(selectedBatch.qty, item.unit)})</button>
               )}
             </div>
           </Field>
@@ -282,7 +303,7 @@ function HistoryModal({ item, log, onClose }) {
                   <td>{l.type === 'masuk' ? <Pill tone="green" icon={ArrowDownToLine}>Masuk</Pill> : <Pill tone="gray" icon={ArrowUpFromLine}>Keluar</Pill>}</td>
                   <td className={`r strong nowrap ${l.type === 'masuk' ? 'rel-green' : ''}`}>{l.type === 'masuk' ? '+' : '−'}{fmtN(l.qty, item.unit)}</td>
                   <td className="r muted">{fmtN(l.after, item.unit)}</td>
-                  <td className="small">{l.note}{l.batch ? <span className="muted"><Sep />{l.batch}</span> : null}</td>
+                  <td className="small">{l.note}{l.batch ? <span className="muted"><Sep />batch {l.batch}</span> : null}</td>
                   <td className="small">{l.by}</td>
                 </tr>
               ))}

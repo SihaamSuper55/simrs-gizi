@@ -13,8 +13,9 @@ npm run build    # menghasilkan dist/index.html (satu berkas mandiri)
 ## Supabase (prototipe)
 
 - Salin `.env.example` menjadi `.env.local`, lalu isi URL proyek dan publishable key Supabase. Jangan masukkan secret/service-role key ke aplikasi browser.
-- Jalankan `supabase/migrations/20261207161500_initial_schema.sql` dan `supabase/migrations/20261208143000_online_store_rpc.sql` melalui SQL Editor di dashboard Supabase.
-- Jalankan juga `supabase/migrations/20261217170000_user_profiles.sql`. Buat akun di Supabase Authentication, lalu tetapkan peran akun tersebut lewat SQL Editor. Aplikasi membaca peran dari `user_profiles`; akun tanpa profil peran tidak dapat membuka aplikasi.
+- Jalankan migration secara berurutan melalui SQL Editor: `20261207161500_initial_schema.sql`, `20261208143000_online_store_rpc.sql`, `20261217170000_user_profiles.sql`, lalu `20261217235200_stock_batches.sql`.
+- Buat akun di Supabase Authentication, lalu tetapkan peran akun lewat SQL Editor. Aplikasi membaca peran dari `user_profiles`; akun tanpa profil peran tidak dapat membuka aplikasi.
+- Migration batch membuat satu lot saldo-awal dari kuantitas, nomor batch, dan kedaluwarsa yang tersimpan untuk tiap bahan. Log lama dipertahankan, tetapi tidak dipetakan ke lot karena datanya tidak cukup untuk menyimpulkan alokasi historis.
 - Contoh penetapan peran (ganti alamat email dan role dengan nilai yang sesuai):
 
   ```sql
@@ -26,7 +27,7 @@ npm run build    # menghasilkan dist/index.html (satu berkas mandiri)
   ```
 
 - Role yang tersedia: `dietisien`, `dapur`, `distribusi`, dan `kepala`. Hanya admin melalui SQL Editor yang dapat membuat atau mengubah profil peran; akun biasa hanya dapat membaca profilnya sendiri.
-- Untuk memuat metadata yang diperlukan aplikasi versi online, jalankan ulang importer seed dengan tanggal yang sama seperti sebelumnya. `upsert` mempertahankan satu salinan seed.
+- Jika metadata `app_state.seedDate` belum ada, impor seed sekali sebelum data operasional mulai diubah. Jangan impor ulang sesudahnya karena importer dapat menimpa kuantitas stok.
 - Skema ini hanya untuk data fiktif prototipe. Peran dari `user_profiles` mengatur tampilan dan aksi di aplikasi, tetapi kebijakan RLS data operasional yang ada masih memberi semua pengguna terautentikasi akses baca/tulis penuh. Ini belum otorisasi server-side; jangan gunakan untuk data pasien nyata.
 - Setelah login saat menjalankan `npm run dev`, seed fiktif dapat diimpor dari konsol browser. Pilih tanggal tetap agar impor ulang menghasilkan ID yang sama:
 
@@ -35,8 +36,9 @@ npm run build    # menghasilkan dist/index.html (satu berkas mandiri)
   await importSeedToSupabase('2026-12-08');
   ```
 
-- Importer memakai `upsert` berdasarkan ID, tidak menghapus baris, dan aman dijalankan ulang dengan tanggal yang sama. Tanggal berbeda dapat membuat baris pesanan tambahan karena ID pesanan menyertakan tanggal; jangan dipakai untuk sinkronisasi data operasional.
+- Importer memakai `upsert` berdasarkan ID dan tidak menghapus baris. Impor ulang seed dapat menimpa kuantitas stok dan batch awal; jangan jalankan setelah data operasional mulai berubah. Tanggal berbeda dapat membuat baris pesanan tambahan karena ID pesanan menyertakan tanggal.
 - Store memuat data dari tabel Supabase setelah login dan menyimpan perubahan ke tabel terkait melalui satu transaksi RPC. Bila pemuatan atau penyimpanan gagal, aplikasi menampilkan error dan tidak beralih diam-diam ke data lokal.
+- Setiap penerimaan stok membuat lot baru di `stock_batches`. Total kuantitas item adalah jumlah saldo lot; produksi mengurangi lot yang kedaluwarsanya paling dekat terlebih dahulu (FEFO) dan tidak memakai lot yang kedaluwarsa pada tanggal produksi. Pengeluaran manual harus memilih lot tertentu.
 - Halaman Pengaturan menampilkan hitungan dari query Supabase sebagai pemeriksaan koneksi. Data tabel adalah sumber aplikasi; tidak ada impor otomatis dari localStorage.
 
 ## Struktur
@@ -50,6 +52,7 @@ src/
   lib/export.js      ekspor CSV / unduhan berkas
   store.js           state UI, seluruh aksi & aturan alur aplikasi
   lib/onlineData.js  pemuatan dan penyimpanan data operasional dari Supabase
+  lib/stockBatches.js aturan saldo lot dan alokasi FEFO
   components/        Shell (sidebar/header/filter), panel pasien & pesanan, form pesanan, modal, baki SVG
   pages/             Ringkasan, Pasien, Pesanan, Produksi, Distribusi, Stok, Laporan, Pengaturan
 ```

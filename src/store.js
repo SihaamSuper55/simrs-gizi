@@ -3,6 +3,7 @@ import { ROLES, MEALS } from './data/master.js';
 import { todayStr, nowStr, fmtTime } from './lib/date.js';
 import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor } from './lib/logic.js';
 import { loadOnlineData, persistOnlineDataChanges } from './lib/onlineData.js';
+import { planBatchConsumption, sumStockBatches } from './lib/stockBatches.js';
 
 export const roleById = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 
@@ -322,27 +323,72 @@ export const useStore = create((set, get) => {
               const o = findO(d, id);
               if (!o || o.status !== 'disetujui') return;
               if (status === 'disiapkan' && o.production === 'belum') moved.push(o);
-              if (o.production === status) return;
               if (status === 'siap' && o.production === 'belum') moved.push(o);
+            });
+
+            const projectedBatches = new Map(
+              d.stock.map((item) => [item.id, (item.batches || []).map((batch) => ({ ...batch }))]),
+            );
+            const consumptionPlan = [];
+            const short = new Set();
+            const byDate = new Map();
+            moved.forEach((order) => {
+              if (!byDate.has(order.date)) byDate.set(order.date, []);
+              byDate.get(order.date).push(order);
+            });
+            [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).forEach(([date, orders]) => {
+              ingredientNeeds(d, orders).filter((need) => need.ok).forEach((need) => {
+                const item = d.stock.find((stockItem) => stockItem.id === need.itemId);
+                const batches = projectedBatches.get(need.itemId);
+                if (!item || !batches) {
+                  short.add(stockMetaById[need.itemId].name);
+                  return;
+                }
+                const quantity = Math.round(need.qty * 1000) / 1000;
+                const plan = planBatchConsumption(batches, quantity, date);
+                if (plan.shortage > 0) {
+                  short.add(stockMetaById[need.itemId].name);
+                  return;
+                }
+                plan.allocations.forEach((allocation) => {
+                  const batch = batches.find((candidate) => candidate.id === allocation.batchId);
+                  batch.qty = Math.round((batch.qty - allocation.qty) * 1000) / 1000;
+                });
+                consumptionPlan.push({ date, itemId: need.itemId, portions: need.portions, allocations: plan.allocations });
+              });
+            });
+            if (short.size) return { moved: 0, short: [...short] };
+
+            ids.forEach((id) => {
+              const o = findO(d, id);
+              if (!o || o.status !== 'disetujui' || o.production === status) return;
               o.production = status;
               o.prodAt = nowStr();
               if (status === 'siap' && o.kitchenReview) o.kitchenReview = false;
               hist(o, status === 'disiapkan' ? 'Mulai disiapkan dapur' : status === 'siap' ? 'Makanan siap dikirim' : 'Status produksi dikembalikan');
             });
-            // Pemakaian bahan otomatis dari resep
-            const needs = ingredientNeeds(d, moved);
-            const short = [];
-            needs.forEach((n) => {
-              if (!n.ok) return;
-              const item = d.stock.find((s) => s.id === n.itemId);
-              const q = Math.round(n.qty * 1000) / 1000;
-              if (item.qty < q) short.push(stockMetaById[n.itemId].name);
-              item.qty = Math.max(0, Math.round((item.qty - q) * 1000) / 1000);
-              d.idSeq += 1;
-              d.stockLog.push({ id: `LOG-U${d.idSeq}`, ts: nowStr(), itemId: n.itemId, type: 'keluar', qty: q, note: `Pemakaian produksi (${n.portions} porsi)`, by: me().user, batch: item.batch });
+            consumptionPlan.forEach((entry) => {
+              const item = d.stock.find((stockItem) => stockItem.id === entry.itemId);
+              entry.allocations.forEach((allocation) => {
+                const batch = item.batches.find((candidate) => candidate.id === allocation.batchId);
+                batch.qty = Math.round((batch.qty - allocation.qty) * 1000) / 1000;
+                d.idSeq += 1;
+                d.stockLog.push({
+                  id: `LOG-U${d.idSeq}`,
+                  ts: nowStr(),
+                  itemId: entry.itemId,
+                  type: 'keluar',
+                  qty: allocation.qty,
+                  note: `Pemakaian produksi (${entry.portions} porsi)`,
+                  by: me().user,
+                  batchId: batch.id,
+                  batch: batch.batch,
+                });
+              });
+              item.qty = sumStockBatches(item.batches);
             });
             if (moved.length) log(d, `${moved.length} porsi mulai diproduksi; stok bahan dikurangi sesuai resep`, { kind: 'produksi' });
-            return { moved: moved.length, short };
+            return { moved: moved.length, short: [] };
           }),
 
         // ---------- Distribusi ----------
@@ -413,17 +459,44 @@ export const useStore = create((set, get) => {
           }),
 
         // ---------- Stok ----------
-        stockMove: (itemId, { type, qty, note, batch, exp }) =>
+        stockMove: (itemId, { type, qty, note, batch, exp, batchId }) =>
           mutate((d) => {
             const item = d.stock.find((s) => s.id === itemId);
             const q = Number(qty);
-            item.qty = Math.round((item.qty + (type === 'masuk' ? q : -q)) * 1000) / 1000;
-            if (type === 'masuk' && batch) {
-              item.batch = batch;
-              if (exp) item.exp = exp;
+            if (!item || !Number.isFinite(q) || q <= 0) throw new Error('Jumlah mutasi stok tidak valid.');
+            item.batches ||= [];
+            let selectedBatch;
+            if (type === 'masuk') {
+              if (!batch?.trim()) throw new Error('Nomor batch wajib diisi.');
+              d.idSeq += 1;
+              selectedBatch = {
+                id: `LOT-${d.idSeq}`,
+                itemId,
+                batch: batch.trim(),
+                exp: exp || null,
+                qty: q,
+                receivedAt: nowStr(),
+              };
+              item.batches.push(selectedBatch);
+            } else {
+              selectedBatch = item.batches.find((candidate) => candidate.id === batchId);
+              if (!selectedBatch) throw new Error('Pilih batch stok yang akan dikurangi.');
+              if (q > selectedBatch.qty) throw new Error(`Jumlah melebihi saldo batch ${selectedBatch.batch}.`);
+              selectedBatch.qty = Math.round((selectedBatch.qty - q) * 1000) / 1000;
             }
+            item.qty = sumStockBatches(item.batches);
             d.idSeq += 1;
-            d.stockLog.push({ id: `LOG-M${d.idSeq}`, ts: nowStr(), itemId, type, qty: q, note, by: me().user, batch: batch || item.batch });
+            d.stockLog.push({
+              id: `LOG-M${d.idSeq}`,
+              ts: nowStr(),
+              itemId,
+              type,
+              qty: q,
+              note,
+              by: me().user,
+              batchId: selectedBatch.id,
+              batch: selectedBatch.batch,
+            });
             log(d, `Stok ${item.name} ${type === 'masuk' ? 'masuk' : 'keluar'} ${q.toLocaleString('id-ID')} ${item.unit}`, { kind: 'stok' });
           }),
       };
