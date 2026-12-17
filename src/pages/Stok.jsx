@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Search, ArrowDownToLine, ArrowUpFromLine, History, PackageSearch } from 'lucide-react';
+import { Search, ArrowDownToLine, ArrowUpFromLine, History, PackageSearch, Trash2, PackagePlus } from 'lucide-react';
 import { useStore, CAN, CAN_REASON } from '../store.js';
 import { Header } from '../components/Shell.jsx';
 import { Pill, Modal, Field, Segmented, EmptyState, useDirtyGuard, Sep, useSlashFocus } from '../components/ui.jsx';
 import { fmtDate, fmtTs, todayStr, dayDiff } from '../lib/date.js';
 import { runOnlineAction } from '../lib/runOnlineAction.js';
 import { stockFlags, STOCK_SOON_DAYS, WHOLE_UNITS } from '../lib/logic.js';
-import { sortStockBatches } from '../lib/stockBatches.js';
+import { expiredStockBatches, sortStockBatches } from '../lib/stockBatches.js';
 
 const WHOLE = WHOLE_UNITS;
 const fmtN = (n, unit) => (WHOLE.includes(unit) ? Math.round(n) : Math.round(n * 100) / 100).toLocaleString('id-ID');
@@ -44,6 +44,7 @@ export default function Stok({ onMenu }) {
   const [modal, setModal] = useState(null);
   const today = todayStr();
   const canStock = CAN.stock.includes(role);
+  const expiredLots = useMemo(() => expiredStockBatches(data.stock, today), [data.stock, today]);
   const cats = useMemo(() => [...new Set(data.stock.map((s) => s.cat))].sort((a, b) => a.localeCompare(b, 'id')), [data.stock]);
 
   const all = useMemo(
@@ -96,6 +97,16 @@ export default function Stok({ onMenu }) {
               { value: 'menipis', label: 'Di bawah minimum', n: nLow },
             ]}
           />
+          {canStock && (
+            <>
+              <button className="btn" onClick={() => setModal({ type: 'bulkMasuk' })}>
+                <PackagePlus size={14} /> Penerimaan banyak bahan
+              </button>
+              <button className="btn danger-soft" disabled={expiredLots.length === 0} onClick={() => setModal({ type: 'expired' })}>
+                <Trash2 size={14} /> Buang stok kedaluwarsa ({expiredLots.length})
+              </button>
+            </>
+          )}
         </div>
         {!canStock && <p className="xs muted mb8">{CAN_REASON.stock} Anda dapat melihat stok.</p>}
         <div className="table-wrap" style={{ maxHeight: 'calc(100vh - 190px)' }}>
@@ -176,13 +187,184 @@ export default function Stok({ onMenu }) {
         </div>
         <p className="xs muted mt8">Pemakaian produksi tercatat otomatis saat dapur mulai menyiapkan porsi.</p>
       </div>
-      {modal && modal.type !== 'riwayat' && <MoveModal type={modal.type} item={data.stock.find((x) => x.id === modal.s.id)} onClose={() => setModal(null)} />}
+      {(modal?.type === 'masuk' || modal?.type === 'keluar') && <MoveModal type={modal.type} item={data.stock.find((x) => x.id === modal.s.id)} onClose={() => setModal(null)} />}
+      {modal?.type === 'bulkMasuk' && <BulkReceiveModal items={data.stock} onClose={() => setModal(null)} />}
+      {modal?.type === 'expired' && <ExpiredStockModal batches={expiredLots} onClose={() => setModal(null)} />}
       {modal?.type === 'riwayat' && <HistoryModal item={data.stock.find((x) => x.id === modal.s.id)} log={data.stockLog} onClose={() => setModal(null)} />}
     </>
   );
 }
 
 const OUT_REASONS = ['Dibuang (kedaluwarsa)', 'Rusak', 'Retur'];
+
+function BulkReceiveModal({ items, onClose }) {
+  const receive = useStore((s) => s.stockReceiveBatch);
+  const today = todayStr();
+  const [batch, setBatch] = useState('');
+  const [note, setNote] = useState('Penerimaan rekanan');
+  const [quantities, setQuantities] = useState({});
+  const [expiries, setExpiries] = useState({});
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const sortedItems = useMemo(() => [...items].sort((a, b) => a.name.localeCompare(b.name, 'id')), [items]);
+  const enteredCount = sortedItems.filter((item) => Number(String(quantities[item.id] || '').replace(',', '.')) > 0).length;
+  const isDirty = Boolean(batch || note !== 'Penerimaan rekanan' || Object.values(quantities).some(Boolean) || Object.values(expiries).some(Boolean));
+  const [guard, dialog] = useDirtyGuard(isDirty);
+
+  const close = () => {
+    if (!busy) guard(onClose);
+  };
+  const submit = async () => {
+    if (busy) return;
+    const nextErrors = {};
+    const entries = [];
+    sortedItems.forEach((item) => {
+      const rawQty = String(quantities[item.id] || '').trim();
+      if (!rawQty) return;
+      const qty = Number(rawQty.replace(',', '.'));
+      if (!Number.isFinite(qty) || qty < 0) {
+        nextErrors[`qty-${item.id}`] = 'Masukkan jumlah yang valid.';
+        return;
+      }
+      if (qty === 0) return;
+      if (WHOLE.includes(item.unit) && !Number.isInteger(qty)) {
+        nextErrors[`qty-${item.id}`] = `Satuan ${item.unit} harus bilangan bulat.`;
+        return;
+      }
+      const exp = expiries[item.id] || '';
+      if (!exp) nextErrors[`exp-${item.id}`] = 'Isi tanggal kedaluwarsa.';
+      else if (exp < today) nextErrors[`exp-${item.id}`] = 'Tanggal kedaluwarsa tidak boleh lewat.';
+      entries.push({ itemId: item.id, qty, exp });
+    });
+    if (!entries.length && !Object.keys(nextErrors).length) nextErrors.items = 'Isi jumlah masuk untuk minimal satu bahan.';
+    if (entries.length && !batch.trim()) nextErrors.batch = 'Isi nama batch.';
+    if (entries.length && !note.trim()) nextErrors.note = 'Isi keterangan penerimaan.';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
+
+    setBusy(true);
+    const result = await runOnlineAction(
+      () => receive({ batch: batch.trim(), note: note.trim(), items: entries }),
+      ({ batch: batchName, itemCount }) => toast.success(`Batch ${batchName} berhasil diterima untuk ${itemCount} bahan.`),
+    );
+    setBusy(false);
+    if (result.ok) onClose();
+  };
+
+  return (
+    <>
+      <Modal
+        title="Penerimaan banyak bahan"
+        sub="Gunakan satu nama batch; masukkan jumlah dan tanggal kedaluwarsa untuk setiap bahan yang diterima."
+        size="wide"
+        onClose={close}
+        footer={<><button className="btn" disabled={busy} onClick={close}>Batal</button><button className="btn primary" disabled={busy} onClick={submit}><PackagePlus size={14} /> {busy ? 'Menyimpan…' : `Simpan penerimaan${enteredCount ? ` (${enteredCount} bahan)` : ''}`}</button></>}
+      >
+        <div className="col gap12">
+          <div className="grid2">
+            <Field label="Nama batch (dipakai untuk semua bahan)" required error={errors.batch} htmlFor="bulk-batch">
+              <input id="bulk-batch" className={`input ${errors.batch ? 'invalid' : ''}`} value={batch} onChange={(e) => setBatch(e.target.value)} />
+            </Field>
+            <Field label="Keterangan penerimaan" required error={errors.note} htmlFor="bulk-note">
+              <input id="bulk-note" className={`input ${errors.note ? 'invalid' : ''}`} value={note} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+          </div>
+          {errors.items && <span className="error" role="alert">{errors.items}</span>}
+          <div className="table-wrap" style={{ maxHeight: 420 }}>
+            <table className="tbl compact">
+              <thead><tr><th>Bahan</th><th className="r">Saldo saat ini</th><th>Jumlah masuk</th><th>Kedaluwarsa</th></tr></thead>
+              <tbody>
+                {sortedItems.map((item) => (
+                  <tr key={item.id}>
+                    <td>{item.name}<div className="xs muted">{item.cat}</div></td>
+                    <td className="r muted nowrap">{fmtQ(item.qty, item.unit)}</td>
+                    <td>
+                      <Field error={errors[`qty-${item.id}`]}>
+                        <div className="input-suffix">
+                          <input
+                            inputMode="decimal"
+                            aria-label={`Jumlah masuk ${item.name}`}
+                            className={`input num ${errors[`qty-${item.id}`] ? 'invalid' : ''}`}
+                            value={quantities[item.id] || ''}
+                            onChange={(e) => setQuantities((current) => ({ ...current, [item.id]: e.target.value }))}
+                          />
+                          <span>{item.unit}</span>
+                        </div>
+                      </Field>
+                    </td>
+                    <td>
+                      <Field error={errors[`exp-${item.id}`]}>
+                        <input
+                          type="date"
+                          min={today}
+                          aria-label={`Tanggal kedaluwarsa ${item.name}`}
+                          className={`input ${errors[`exp-${item.id}`] ? 'invalid' : ''}`}
+                          value={expiries[item.id] || ''}
+                          onChange={(e) => setExpiries((current) => ({ ...current, [item.id]: e.target.value }))}
+                        />
+                      </Field>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Modal>
+      {dialog}
+    </>
+  );
+}
+
+function ExpiredStockModal({ batches, onClose }) {
+  const dispose = useStore((s) => s.disposeExpiredStock);
+  const [busy, setBusy] = useState(false);
+  const itemCount = new Set(batches.map((batch) => batch.itemId)).size;
+
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    const result = await runOnlineAction(
+      dispose,
+      ({ batchCount, itemCount: disposedItemCount }) => {
+        if (batchCount) {
+          toast.success(`${batchCount} batch kedaluwarsa dibuang dari ${disposedItemCount} bahan.`);
+        } else {
+          toast.info('Tidak ada stok kedaluwarsa yang perlu dibuang.');
+        }
+      },
+    );
+    setBusy(false);
+    if (result.ok) onClose();
+  };
+
+  return (
+    <Modal
+      title="Buang semua stok kedaluwarsa?"
+      sub={`${batches.length} batch dari ${itemCount} bahan akan dikeluarkan dari stok dan dicatat sebagai mutasi buang.`}
+      size="wide"
+      onClose={onClose}
+      footer={<><button className="btn" disabled={busy} onClick={onClose}>Batal</button><button className="btn danger" disabled={busy || batches.length === 0} onClick={submit}><Trash2 size={14} /> {busy ? 'Menyimpan…' : 'Buang semua'}</button></>}
+    >
+      <div className="table-wrap" style={{ maxHeight: 360 }}>
+        <table className="tbl compact">
+          <thead><tr><th>Bahan</th><th>Batch</th><th>Kedaluwarsa</th><th className="r">Jumlah dibuang</th></tr></thead>
+          <tbody>
+            {batches.map((batch) => (
+              <tr key={batch.id}>
+                <td>{batch.itemName}</td>
+                <td>{batch.batch}</td>
+                <td className="nowrap">{fmtDate(batch.exp)}</td>
+                <td className="r nowrap">{fmtQ(batch.qty, batch.unit)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="small muted mt8">Stok dengan tanggal kedaluwarsa hari ini atau tanpa tanggal kedaluwarsa tidak ikut dibuang.</p>
+    </Modal>
+  );
+}
 
 function MoveModal({ type, item, onClose }) {
   const move = useStore((s) => s.stockMove);

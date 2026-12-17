@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import { ROLES, MEALS } from './data/master.js';
 import { todayStr, nowStr, fmtTime } from './lib/date.js';
-import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor } from './lib/logic.js';
+import { ingredientNeeds, dietById, formById, stockMetaById, isPuasaFor, WHOLE_UNITS } from './lib/logic.js';
 import { loadOnlineData, persistOnlineDataChanges } from './lib/onlineData.js';
-import { planBatchConsumption, sumStockBatches } from './lib/stockBatches.js';
+import { expiredStockBatches, planBatchConsumption, sumStockBatches } from './lib/stockBatches.js';
 
 export const roleById = Object.fromEntries(ROLES.map((r) => [r.id, r]));
 
@@ -498,6 +498,93 @@ export const useStore = create((set, get) => {
               batch: selectedBatch.batch,
             });
             log(d, `Stok ${item.name} ${type === 'masuk' ? 'masuk' : 'keluar'} ${q.toLocaleString('id-ID')} ${item.unit}`, { kind: 'stok' });
+          }),
+        stockReceiveBatch: ({ batch, note, items }) =>
+          mutate((d) => {
+            const batchName = String(batch || '').trim();
+            const description = String(note || '').trim();
+            if (!batchName) throw new Error('Nama batch wajib diisi.');
+            if (!description) throw new Error('Keterangan penerimaan wajib diisi.');
+            if (!Array.isArray(items) || items.length === 0) throw new Error('Tambahkan jumlah untuk minimal satu bahan.');
+
+            const today = todayStr();
+            const receivedAt = nowStr();
+            const seen = new Set();
+            items.forEach((entry) => {
+              const item = d.stock.find((candidate) => candidate.id === entry.itemId);
+              const qty = Number(entry.qty);
+              if (!item || seen.has(entry.itemId)) throw new Error('Daftar bahan penerimaan tidak valid.');
+              if (!Number.isFinite(qty) || qty <= 0) throw new Error(`Jumlah masuk ${item.name} harus lebih dari 0.`);
+              if (WHOLE_UNITS.includes(item.unit) && !Number.isInteger(qty)) throw new Error(`Satuan ${item.unit} harus bilangan bulat.`);
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.exp) || entry.exp < today) {
+                throw new Error(`Tanggal kedaluwarsa ${item.name} tidak valid atau sudah lewat.`);
+              }
+              seen.add(entry.itemId);
+            });
+
+            const user = me().user;
+            items.forEach((entry) => {
+              const item = d.stock.find((candidate) => candidate.id === entry.itemId);
+              const qty = Number(entry.qty);
+              item.batches ||= [];
+              d.idSeq += 1;
+              const lot = {
+                id: `LOT-${d.idSeq}`,
+                itemId: item.id,
+                batch: batchName,
+                exp: entry.exp,
+                qty,
+                receivedAt,
+              };
+              item.batches.push(lot);
+              item.qty = sumStockBatches(item.batches);
+              d.idSeq += 1;
+              d.stockLog.push({
+                id: `LOG-M${d.idSeq}`,
+                ts: receivedAt,
+                itemId: item.id,
+                type: 'masuk',
+                qty,
+                note: description,
+                by: user,
+                batchId: lot.id,
+                batch: lot.batch,
+              });
+            });
+            log(d, `Penerimaan batch ${batchName} dicatat untuk ${items.length} bahan`, { kind: 'stok' });
+            return { batch: batchName, itemCount: items.length };
+          }),
+        disposeExpiredStock: () =>
+          mutate((d) => {
+            const expired = expiredStockBatches(d.stock, todayStr());
+            const affectedItems = new Set();
+            expired.forEach((entry) => {
+              const item = d.stock.find((candidate) => candidate.id === entry.itemId);
+              const batch = item.batches.find((candidate) => candidate.id === entry.id);
+              const qty = Number(batch.qty);
+              batch.qty = 0;
+              affectedItems.add(item.id);
+              d.idSeq += 1;
+              d.stockLog.push({
+                id: `LOG-M${d.idSeq}`,
+                ts: nowStr(),
+                itemId: item.id,
+                type: 'keluar',
+                qty,
+                note: 'Dibuang (kedaluwarsa)',
+                by: me().user,
+                batchId: batch.id,
+                batch: batch.batch,
+              });
+            });
+            affectedItems.forEach((itemId) => {
+              const item = d.stock.find((candidate) => candidate.id === itemId);
+              item.qty = sumStockBatches(item.batches);
+            });
+            if (expired.length) {
+              log(d, `${expired.length} batch kedaluwarsa dibuang dari ${affectedItems.size} bahan`, { kind: 'stok' });
+            }
+            return { batchCount: expired.length, itemCount: affectedItems.size };
           }),
       };
     });

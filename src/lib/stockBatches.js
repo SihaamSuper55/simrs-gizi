@@ -21,6 +21,19 @@ export function usableStockQty(batches = [], onDate) {
   );
 }
 
+export function expiredStockBatches(stock = [], onDate) {
+  return stock.flatMap((item) =>
+    (Array.isArray(item.batches) ? item.batches : [])
+      .filter((batch) => Number(batch.qty) > 0 && batch.exp && batch.exp < onDate)
+      .map((batch) => ({
+        ...batch,
+        itemId: item.id,
+        itemName: item.name,
+        unit: item.unit,
+      })),
+  );
+}
+
 export function planBatchConsumption(batches, quantity, onDate) {
   if (!Number.isFinite(quantity) || quantity < 0) {
     throw new RangeError('Stock consumption quantity must be a non-negative number.');

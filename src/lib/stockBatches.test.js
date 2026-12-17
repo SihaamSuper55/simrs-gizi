@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planBatchConsumption, sortStockBatches, sumStockBatches, usableStockQty } from './stockBatches.js';
+import { expiredStockBatches, planBatchConsumption, sortStockBatches, sumStockBatches, usableStockQty } from './stockBatches.js';
 import { stockFlags } from './logic.js';
 
 const batches = [
@@ -33,6 +33,26 @@ test('reports shortage without inventing allocations', () => {
 test('summarizes physical and date-usable quantities separately', () => {
   assert.equal(sumStockBatches(batches), 13);
   assert.equal(usableStockQty(batches, '2026-12-17'), 9);
+});
+
+test('selects only positive-quantity batches expired before the given date', () => {
+  const expired = expiredStockBatches([
+    {
+      id: 'item-1',
+      name: 'Ayam',
+      unit: 'kg',
+      batches: [
+        { id: 'old', batch: 'A-1', exp: '2026-12-16', qty: 2 },
+        { id: 'today', batch: 'A-2', exp: '2026-12-17', qty: 3 },
+        { id: 'empty', batch: 'A-3', exp: '2026-12-01', qty: 0 },
+        { id: 'unknown', batch: 'A-4', qty: 4 },
+      ],
+    },
+  ], '2026-12-17');
+
+  assert.deepEqual(expired.map(({ id, itemId, itemName, unit, qty }) => ({ id, itemId, itemName, unit, qty })), [
+    { id: 'old', itemId: 'item-1', itemName: 'Ayam', unit: 'kg', qty: 2 },
+  ]);
 });
 
 test('reports expired and soon-expiring lots independently', () => {
