@@ -139,16 +139,25 @@ export default function OrderForm() {
               <div className="col gap4">
                 <div className="search" style={{ maxWidth: 'none' }}>
                   <Search size={15} aria-hidden />
-                  <input className="input" placeholder="Cari nama atau No. RM" value={pq} onChange={(e) => setPq(e.target.value)} aria-label="Cari pasien" />
+                  <input id="of-p" className="input" placeholder="Cari nama atau No. RM" value={pq} onChange={(e) => setPq(e.target.value)} aria-label="Cari nama atau No. RM pasien" />
                 </div>
                 {patientsList.length === 0 && <div className="note muted">Tidak ada pasien yang cocok.</div>}
-                <select hidden={patientsList.length === 0} id="of-p" className={`select ${errors.patientId ? 'invalid' : ''}`} size={5} style={{ height: 'auto' }} value={v.patientId} onChange={(e) => selectPatient(e.target.value)}>
-                  {patientsList.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name} | {x.rm} | {wardById[x.wardId].name} {x.bed}
-                    </option>
-                  ))}
-                </select>
+                {patientsList.length > 0 && (
+                  <div className="patient-results" role="group" aria-label="Hasil pencarian pasien">
+                    {patientsList.map((x) => (
+                      <button
+                        key={x.id}
+                        type="button"
+                        className="patient-option"
+                        aria-pressed={v.patientId === x.id}
+                        onClick={() => selectPatient(x.id)}
+                      >
+                        <span className="patient-option-name">{x.name}</span>
+                        <span className="patient-option-meta">{x.rm}<Sep />{wardById[x.wardId].name} {x.bed}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </Field>

@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import App from '../App.jsx';
 import { supabase } from '../lib/supabaseClient.js';
 import { useStore } from '../store.js';
+import { ROLES } from '../data/master.js';
 import { Logo } from './Shell.jsx';
 
 // Turn Supabase sign-in errors (English, technical) into clear Indonesian messages.
@@ -65,16 +66,30 @@ export default function AuthGate() {
 
     let active = true;
     setDataStatus('loading');
-    useStore.getState().loadOnlineData()
-      .then(() => {
+    const loadAccountData = async () => {
+      try {
+        const { data: profile, error: profileError } = await supabase
+          .from('user_profiles')
+          .select('role')
+          .eq('id', userId)
+          .maybeSingle();
+        if (profileError) throw profileError;
+        if (!profile || !ROLES.some((role) => role.id === profile.role)) {
+          throw new Error('Peran akun belum diatur. Hubungi admin SIMRS untuk menetapkan peran melalui Supabase.');
+        }
+        if (!active) return;
+
+        useStore.getState().setUserProfile(profile.role, session.user.email || '');
+        await useStore.getState().loadOnlineData();
         if (active) setDataStatus('ready');
-      })
-      .catch((loadError) => {
+      } catch (loadError) {
         if (active) {
           setError(loadError instanceof Error ? loadError.message : '');
           setDataStatus('error');
         }
-      });
+      }
+    };
+    loadAccountData();
 
     return () => {
       active = false;
@@ -132,7 +147,7 @@ export default function AuthGate() {
             </div>
           </div>
           <h1 id="data-load-title">Data online tidak termuat</h1>
-          <p className="auth-error mt16" role="alert">Periksa koneksi internet lalu coba lagi. Jika masih gagal, hubungi pengelola SIMRS.</p>
+          <p className="auth-error mt16" role="alert">Profil peran atau data online tidak dapat dimuat. Lihat detail teknis atau hubungi admin SIMRS.</p>
           {error && (
             <details className="tech-detail mt8">
               <summary>Detail teknis</summary>

@@ -14,8 +14,20 @@ npm run build    # menghasilkan dist/index.html (satu berkas mandiri)
 
 - Salin `.env.example` menjadi `.env.local`, lalu isi URL proyek dan publishable key Supabase. Jangan masukkan secret/service-role key ke aplikasi browser.
 - Jalankan `supabase/migrations/20261207161500_initial_schema.sql` dan `supabase/migrations/20261208143000_online_store_rpc.sql` melalui SQL Editor di dashboard Supabase.
+- Jalankan juga `supabase/migrations/20261217170000_user_profiles.sql`. Buat akun di Supabase Authentication, lalu tetapkan peran akun tersebut lewat SQL Editor. Aplikasi membaca peran dari `user_profiles`; akun tanpa profil peran tidak dapat membuka aplikasi.
+- Contoh penetapan peran (ganti alamat email dan role dengan nilai yang sesuai):
+
+  ```sql
+  insert into public.user_profiles (id, role)
+  select id, 'dietisien'
+  from auth.users
+  where email = 'dietisien@example.com'
+  on conflict (id) do update set role = excluded.role;
+  ```
+
+- Role yang tersedia: `dietisien`, `dapur`, `distribusi`, dan `kepala`. Hanya admin melalui SQL Editor yang dapat membuat atau mengubah profil peran; akun biasa hanya dapat membaca profilnya sendiri.
 - Untuk memuat metadata yang diperlukan aplikasi versi online, jalankan ulang importer seed dengan tanggal yang sama seperti sebelumnya. `upsert` mempertahankan satu salinan seed.
-- Skema ini hanya untuk data fiktif prototipe. RLS memberi semua pengguna terautentikasi akses baca/tulis penuh; pemilih peran aplikasi bukan otorisasi server. Jangan gunakan untuk data pasien nyata.
+- Skema ini hanya untuk data fiktif prototipe. Peran dari `user_profiles` mengatur tampilan dan aksi di aplikasi, tetapi kebijakan RLS data operasional yang ada masih memberi semua pengguna terautentikasi akses baca/tulis penuh. Ini belum otorisasi server-side; jangan gunakan untuk data pasien nyata.
 - Setelah login saat menjalankan `npm run dev`, seed fiktif dapat diimpor dari konsol browser. Pilih tanggal tetap agar impor ulang menghasilkan ID yang sama:
 
   ```js

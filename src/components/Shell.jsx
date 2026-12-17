@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, ClipboardList, ChefHat, Truck, Boxes, BarChart3, Settings, PanelLeftClose, PanelLeftOpen, Menu, LogOut,
 } from 'lucide-react';
 import { useStore, roleById, CAN } from '../store.js';
-import { ROLES, WARDS, MEALS, HOSPITAL } from '../data/master.js';
+import { WARDS, MEALS, HOSPITAL } from '../data/master.js';
 import { Segmented, Sep, withSeps } from './ui.jsx';
 import { patientMap, distState, stockFlags } from '../lib/logic.js';
 import { buildTasks } from '../lib/tasks.js';
@@ -29,7 +29,7 @@ export function Sidebar({ onNavigate, onSignOut }) {
   const page = useStore((s) => s.page);
   const go = useStore((s) => s.go);
   const role = useStore((s) => s.role);
-  const setRole = useStore((s) => s.setRole);
+  const userEmail = useStore((s) => s.userEmail);
   const data = useStore((s) => s.data);
   const collapsed = useStore((s) => s.sidebarCollapsed);
   const toggle = useStore((s) => s.toggleSidebar);
@@ -95,23 +95,11 @@ export function Sidebar({ onNavigate, onSignOut }) {
             {me.initials}
           </div>
           <div className="profile-text" style={{ minWidth: 0 }}>
-            <div className="profile-name truncate" title={me.user}>
-              {me.user}
+            <div className="profile-name truncate" title={userEmail}>
+              {userEmail}
             </div>
             <div className="profile-role">Pengguna Aktif<Sep />{me.label}</div>
           </div>
-        </div>
-        <div className="side-role col">
-          <label className="side-field-label" htmlFor="role-select">
-            Peran Pengguna
-          </label>
-          <select id="role-select" className="side-select" value={role} onChange={(e) => setRole(e.target.value)}>
-            {ROLES.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.label}
-              </option>
-            ))}
-          </select>
         </div>
         <button className="nav-item nav-logout" onClick={onSignOut} title="Keluar">
           <LogOut size={18} aria-hidden />
@@ -134,7 +122,7 @@ export function Sidebar({ onNavigate, onSignOut }) {
 // Variant D (Round 1): full-width steel app bar, like the Computrition top bar.
 export function AppBar({ onSignOut }) {
   const role = useStore((s) => s.role);
-  const setRole = useStore((s) => s.setRole);
+  const userEmail = useStore((s) => s.userEmail);
   const me = roleById[role];
   return (
     <div className="appbar">
@@ -147,13 +135,8 @@ export function AppBar({ onSignOut }) {
       <div className="spacer" />
       <div className="appbar-user">
         <span className="avatar" aria-hidden>{me.initials}</span>
-        <span className="appbar-username truncate" title={me.user}>{me.user}</span>
-        <label className="sr-only" htmlFor="role-select-bar">Peran pengguna</label>
-        <select id="role-select-bar" className="appbar-select" value={role} onChange={(e) => setRole(e.target.value)}>
-          {ROLES.map((r) => (
-            <option key={r.id} value={r.id}>{r.label}</option>
-          ))}
-        </select>
+        <span className="appbar-username truncate" title={userEmail}>{userEmail}</span>
+        <span className="appbar-role">{me.label}</span>
         <button className="appbar-btn" onClick={onSignOut} title="Keluar" aria-label="Keluar">
           <LogOut size={16} aria-hidden />
           <span className="appbar-btn-text">Keluar</span>

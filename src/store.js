@@ -38,7 +38,10 @@ function pageFromHash() {
 }
 
 export const useStore = create((set, get) => {
-      const me = () => roleById[get().role];
+      const me = () => ({
+        ...roleById[get().role],
+        user: get().userEmail || roleById[get().role]?.user || 'Pengguna',
+      });
       let mutationQueue = Promise.resolve();
       const mutate = (fn) => {
         const run = async () => {
@@ -68,7 +71,8 @@ export const useStore = create((set, get) => {
 
       return {
         data: null,
-        role: 'kepala',
+        role: null,
+        userEmail: '',
         filters: { date: todayStr(), wardId: 'semua', meal: defaultMeal() },
         page: pageFromHash(),
         panel: null, // {type:'patient'|'order', id}
@@ -84,7 +88,7 @@ export const useStore = create((set, get) => {
         },
 
         // ---------- UI ----------
-        setRole: (role) => set({ role }),
+        setUserProfile: (role, userEmail) => set({ role, userEmail }),
         setFilters: (f) => set({ filters: { ...get().filters, ...f } }),
         go: (page, opts = {}) => {
           const st = { page, panel: opts.keepPanel ? get().panel : null, focus: opts.focus || null };
@@ -425,7 +429,7 @@ export const useStore = create((set, get) => {
       };
     });
 
-export const useMe = () => useStore((s) => roleById[s.role]);
+export const useMe = () => useStore((s) => ({ ...roleById[s.role], user: s.userEmail }));
 export const useCan = (perm) => useStore((s) => CAN[perm].includes(s.role));
 
 if (typeof window !== 'undefined') {
