@@ -3,9 +3,10 @@ import { Search, ArrowUpDown, ArrowUp, ArrowDown, UserX } from 'lucide-react';
 import { useStore } from '../store.js';
 import { Header } from '../components/Shell.jsx';
 import { AllergyFlag, PuasaFlag, Pill, EmptyState, Sep, useSlashFocus } from '../components/ui.jsx';
-import { WARDS } from '../data/master.js';
+import { MEALS, WARDS } from '../data/master.js';
 import { dietById, formById, followUpStatus, wardById, isPuasaNow } from '../lib/logic.js';
-import { age, relTime, todayStr, nowStr } from '../lib/date.js';
+import { age, relTime, todayStr, nowStr, fmtDate } from '../lib/date.js';
+import { latestPatientMealOrders } from '../lib/orderIndicators.js';
 
 const FOLLOW = [
   { id: 'semua', label: 'Semua tindak lanjut' },
@@ -21,6 +22,7 @@ export default function Pasien({ onMenu }) {
   const panel = useStore((s) => s.panel);
   const openPatient = useStore((s) => s.openPatient);
   const gWard = useStore((s) => s.filters.wardId);
+  const serviceDate = useStore((s) => s.filters.date);
   const [q, setQ] = useState('');
   const [ward, setWard] = useState(gWard);
   // Follow the global ward filter when it changes on another page.
@@ -29,6 +31,7 @@ export default function Pasien({ onMenu }) {
   const [alergi, setAlergi] = useState('semua');
   const [sort, setSort] = useState({ key: 'bed', dir: 1 });
   const searchRef = useSlashFocus();
+  const mealOrders = useMemo(() => latestPatientMealOrders(data.orders, serviceDate), [data.orders, serviceDate]);
 
   const rows = useMemo(() => {
     const qq = q.trim().toLowerCase().replace(/[-\s]/g, '');
@@ -92,7 +95,7 @@ export default function Pasien({ onMenu }) {
             <option value="tidak_ada">Tidak ada alergi yang diketahui</option>
           </select>
           <span className="spacer" />
-          <span className="xs muted">Tekan <span className="kbd">/</span> untuk mencari</span>
+          <span className="xs muted">Urutan titik: Pagi · Siang · Malam · {fmtDate(serviceDate)}<Sep />Tekan <span className="kbd">/</span> untuk mencari</span>
         </div>
 
         <div className="table-wrap" style={{ maxHeight: 'calc(100vh - 190px)' }}>
@@ -120,7 +123,10 @@ export default function Pasien({ onMenu }) {
                   aria-label={`Buka detail ${p.name}`}
                 >
                   <td style={{ maxWidth: 260 }}>
-                    <div className="cell-name truncate" title={p.name}>{p.name}</div>
+                    <div className="patient-name-row">
+                      <div className="cell-name truncate" title={p.name}>{p.name}</div>
+                      <MealOrderDots patientName={p.name} date={serviceDate} orders={mealOrders} patientId={p.id} />
+                    </div>
                     <div className="cell-sub row gap4">
                       <span>{p.sex === 'L' ? 'Laki-laki' : 'Perempuan'}<Sep />{age(p.birth, todayStr())}</span>
                       {p.admitDate === todayStr() && <span className="pill tone-primary" style={{ height: 18, fontSize: 'var(--fs-xs)' }}>Baru</span>}
@@ -152,5 +158,38 @@ export default function Pasien({ onMenu }) {
         </div>
       </div>
     </>
+  );
+}
+
+const MEAL_ORDER_LABELS = {
+  draf: 'Draf',
+  menunggu: 'Menunggu verifikasi',
+  revisi: 'Perlu revisi',
+  disetujui: 'Disetujui',
+};
+
+function MealOrderDots({ patientId, patientName, date, orders }) {
+  const statusLabels = MEALS.map((meal) => {
+    const order = orders.get(`${patientId}:${meal.id}`);
+    const status = order?.status || 'kosong';
+    const label = status === 'kosong' ? 'Belum ada pesanan' : MEAL_ORDER_LABELS[status] || status;
+    const replacement = order?.replacesId ? ', perubahan; versi lama tetap berlaku' : '';
+    return { meal, status, label, replacement };
+  });
+
+  return (
+    <span
+      className="meal-order-dots"
+      role="img"
+      aria-label={`Status pesanan ${patientName} untuk ${fmtDate(date)}: ${statusLabels.map(({ meal, label, replacement }) => `${meal.label}, ${label}${replacement}`).join('; ')}`}
+    >
+      {statusLabels.map(({ meal, status, label, replacement }) => (
+        <span
+          key={meal.id}
+          className={`meal-order-dot ${status === 'kosong' ? 'is-empty' : `is-${status}`}`}
+          title={`${meal.label}: ${label}${replacement}`}
+        />
+      ))}
+    </span>
   );
 }

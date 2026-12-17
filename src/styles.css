@@ -785,6 +785,14 @@ tfoot td { border-top: 1px solid var(--border); background: #f6f8fa; }
 /* Pasien table: solid badges only for states that need action */
 .tbl .cell-follow .pill.tone-green { background: var(--green-bg); color: var(--green); }
 .tbl .cell-follow .pill.tone-gray { background: var(--gray-bg); color: var(--ink-2); }
+.patient-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.patient-name-row .cell-name { min-width: 0; flex: 1; }
+.meal-order-dots { display: inline-flex; flex: none; align-items: center; gap: 4px; }
+.meal-order-dot { width: 8px; height: 8px; border: 1.5px solid var(--border-2); border-radius: 50%; background: transparent; }
+.meal-order-dot.is-draf { border-color: var(--primary); background: var(--primary); }
+.meal-order-dot.is-menunggu { border-color: var(--amber-fill); background: var(--amber-fill); }
+.meal-order-dot.is-revisi { border-color: var(--red-fill); background: var(--red-fill); }
+.meal-order-dot.is-disetujui { border-color: var(--green-fill); background: var(--green-fill); }
 /* Sort: show the idle icon only on hover or keyboard focus */
 .tbl th button.sort .sort-idle { opacity: 0; transition: opacity 120ms ease; }
 .tbl th:hover button.sort .sort-idle, .tbl th button.sort:focus-visible .sort-idle { opacity: 1; }
